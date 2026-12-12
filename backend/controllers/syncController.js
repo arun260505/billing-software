@@ -53,7 +53,7 @@ exports.push = async (req, res) => {
     const auth = await keyOk(req, res, restaurant_uuid);
     if (!auth) return;
     const def = BY_TABLE[table];
-    if (!def || def.direction !== "up") {
+    if (!def || (def.direction !== "up" && def.direction !== "both")) {
         return res.status(400).json({ success: false, message: "Not an up-sync table." });
     }
     try {
@@ -74,7 +74,7 @@ exports.pull = async (req, res) => {
     const { table, since, restaurant_uuid } = req.query;
     if (!(await keyOk(req, res, restaurant_uuid))) return;
     const def = BY_TABLE[table];
-    if (!def || def.direction !== "down") {
+    if (!def || (def.direction !== "down" && def.direction !== "both")) {
         return res.status(400).json({ success: false, message: "Not a down-sync table." });
     }
     try {

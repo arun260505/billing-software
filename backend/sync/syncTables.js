@@ -5,6 +5,10 @@
 | One place that describes, for every syncable table:
 |   - direction: "up"   = restaurant-owned, pushed restaurant -> cloud
 |                "down" = admin-owned, pulled cloud -> restaurant
+|                "both" = restaurant-owned AND mirrored back down, so a fresh
+|                         or reinstalled till re-inherits the shop's own rows
+|                         (e.g. customers: created at the till, but a new PC
+|                         must get the existing customer list back).
 |   - fks: foreign-key column -> the table it points at.
 |
 | Rows are identified across databases by `uuid` (see migrations/syncColumns.js).
@@ -18,7 +22,13 @@
 const SYNC_ORDER = [
     { table: "restaurants",     direction: "down", fks: {} },
     { table: "categories",      direction: "down", fks: { restaurant_id: "restaurants" } },
-    { table: "customers",       direction: "up",   fks: { restaurant_id: "restaurants" } },
+    // "both": customers are created at the till and pushed up like any
+    // restaurant-owned row, but ALSO pulled back down so a fresh/reinstalled PC
+    // re-inherits the shop's existing customers (phone-number lookup then fills
+    // the name again). No sync loop: upserts copy updated_at verbatim (never
+    // bump it), so a row settles once synced_at catches up to updated_at.
+    // Listed after restaurants (its FK parent) so a down-pull resolves cleanly.
+    { table: "customers",       direction: "both", fks: { restaurant_id: "restaurants" } },
     // Tables are managed centrally (admin) and pulled down, so a fresh node
     // inherits them. Occupancy status is set locally and simply isn't pushed up.
     { table: "dining_tables",   direction: "down", fks: { restaurant_id: "restaurants" } },
@@ -61,8 +71,10 @@ const SYNC_ORDER = [
 
 const BY_TABLE = Object.fromEntries(SYNC_ORDER.map((t) => [t.table, t]));
 
-const UP_TABLES = SYNC_ORDER.filter((t) => t.direction === "up").map((t) => t.table);
-const DOWN_TABLES = SYNC_ORDER.filter((t) => t.direction === "down").map((t) => t.table);
+// "both" tables are in BOTH lists: pushed up AND pulled down. Order is kept
+// from SYNC_ORDER so a child's FK parents are always processed first.
+const UP_TABLES = SYNC_ORDER.filter((t) => t.direction === "up" || t.direction === "both").map((t) => t.table);
+const DOWN_TABLES = SYNC_ORDER.filter((t) => t.direction === "down" || t.direction === "both").map((t) => t.table);
 
 // UP tables carry synced_at; DOWN tables do not.
 module.exports = { SYNC_ORDER, BY_TABLE, UP_TABLES, DOWN_TABLES };
