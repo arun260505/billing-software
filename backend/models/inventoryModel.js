@@ -156,6 +156,65 @@ exports.update = async (id, restaurantId, item) => {
     }
 };
 
+/*
+| Rebuild the local sellable-product mirror menu_items from inventory_items.
+|
+| inventory_items sync between cloud and till, but their mirror menu_items do
+| NOT (menu_items stays down-only so a restaurant's menu keeps the cloud as its
+| single source of truth). So after a till pulls inventory down — e.g. a fresh
+| or reinstalled PC getting the shop's products — the POS has the products but
+| no menu rows to show/sell them. This re-derives the mirrors on the till from
+| the products it now holds: creates/updates a mirror for every sellable item,
+| retires the mirror of any item that is no longer sellable or was removed.
+| Idempotent and local-only; safe to run every sync cycle.
+*/
+exports.reconcileMirrors = async (restaurantId) => {
+    const conn = await dbp.getConnection();
+    try {
+        await conn.beginTransaction();
+
+        const [items] = await conn.query(
+            `SELECT id, item_name, category_id, status, sell_on_bills, sell_price
+             FROM inventory_items
+             WHERE restaurant_id = ? AND deleted_at IS NULL`,
+            [restaurantId]
+        );
+        for (const it of items) {
+            // syncProductMirror creates/updates when sellable, retires otherwise.
+            await syncProductMirror(conn, restaurantId, it.id, it);
+        }
+
+        // Retire any mirror whose inventory item has gone entirely (hard case the
+        // per-item pass can't see, since it only iterates live items).
+        await conn.query(
+            `UPDATE menu_items m
+               LEFT JOIN inventory_items i
+                      ON i.id = m.inventory_item_id AND i.deleted_at IS NULL
+                SET m.available = 0, m.deleted_at = NOW()
+              WHERE m.restaurant_id = ?
+                AND m.inventory_item_id IS NOT NULL
+                AND m.deleted_at IS NULL
+                AND i.id IS NULL`,
+            [restaurantId]
+        );
+
+        await conn.commit();
+    } catch (e) {
+        await conn.rollback();
+        throw e;
+    } finally {
+        conn.release();
+    }
+};
+
+// Reconcile every restaurant that has products on this node (a till has one).
+exports.reconcileMirrorsAll = async () => {
+    const [rows] = await dbp.query(
+        "SELECT DISTINCT restaurant_id FROM inventory_items WHERE deleted_at IS NULL"
+    );
+    for (const r of rows) await exports.reconcileMirrors(r.restaurant_id);
+};
+
 // Soft delete so the removal syncs to the till. Also retires its sellable mirror.
 exports.remove = async (id, restaurantId) => {
     const [result] = await dbp.query(

@@ -42,7 +42,10 @@ const SYNC_TABLES = {
     // sequence_reset_key) are kept LOCAL by syncTables so each till advances its
     // own sequence — see the keepLocal there.
     order_number_settings: { up: false },
-    inventory_items:     { up: false },
+    // Salon products/stock are created AT THE TILL, so inventory_items is
+    // bidirectional ("both" in syncTables): it needs synced_at for the up-leg,
+    // so a till's products back up to the cloud and a fresh PC re-inherits them.
+    inventory_items:     { up: true },
     inventory_movements: { up: false },
     // Owner alerts raised at the till, pushed up to the cloud for the phone app.
     notifications:       { up: true }

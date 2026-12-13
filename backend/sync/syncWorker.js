@@ -113,10 +113,22 @@ async function pullDown() {
             restaurant_uuid: ruuid || ""
         });
         if (resp && resp.success) {
+            let applied = 0;
             if (resp.rows && resp.rows.length) {
-                await applyRows(db, def, resp.rows);
+                const r = await applyRows(db, def, resp.rows);
+                applied = (r && r.applied) || 0;
             }
             await setCursor(table, toDbDate(resp.serverTime));
+            // Products sync as inventory_items, but their POS mirror menu_items
+            // do not — rebuild them from the inventory this till now holds, so a
+            // fresh/reinstalled PC shows the shop's products on the bill screen.
+            if (table === "inventory_items" && applied > 0) {
+                try {
+                    await require("../models/inventoryModel").reconcileMirrorsAll();
+                } catch (e) {
+                    lastError = "mirror reconcile: " + e.message;
+                }
+            }
         } else {
             throw new Error(`pull ${table}: ${resp && resp.message}`);
         }
@@ -163,6 +175,12 @@ async function start() {
     // DB (and cloud) are reachable - no restart needed.
     const begin = () => {
         console.log(`🔁 Sync worker started (every ${cfg.intervalMs / 1000}s -> ${cfg.cloudUrl})`);
+        // Ensure every sellable product has its local POS mirror once at boot —
+        // covers a till whose inventory already synced before this build (so a
+        // pull brings no new rows to trigger the per-cycle reconcile).
+        require("../models/inventoryModel")
+            .reconcileMirrorsAll()
+            .catch((e) => { lastError = "mirror reconcile (boot): " + e.message; });
         cycle();
         setInterval(cycle, cfg.intervalMs);
     };

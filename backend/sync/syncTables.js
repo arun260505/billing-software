@@ -50,10 +50,17 @@ const SYNC_ORDER = [
     // overwrites the till's own current_sequence — each till advances its own run
     // of numbers, and the cloud's copy stays whatever it last issued.
     { table: "order_number_settings", direction: "down", fks: { restaurant_id: "restaurants" }, keepLocal: ["current_sequence", "sequence_reset_key"] },
-    // Salon stock, kept by the owner like the menu, so it flows cloud -> till.
-    // Pulled BEFORE menu_items so a sellable item's mirror menu_item can point
-    // back at it (menu_items.inventory_item_id).
-    { table: "inventory_items",     direction: "down", fks: { restaurant_id: "restaurants", category_id: "categories" } },
+    // Salon products/stock. "both" (like customers): they are created AT THE
+    // TILL, so they push up to the cloud (backup) AND pull back down, so a
+    // fresh/reinstalled PC re-inherits the shop's products. A sellable product
+    // also has a mirror menu_item (inventory_item_id) created locally; that
+    // mirror is NOT synced (menu_items stays down-only, so restaurant menus keep
+    // the cloud as their single source of truth) — instead each till REBUILDS
+    // the mirror from the synced inventory_items after a down-pull (syncWorker ->
+    // inventoryModel.reconcileMirrorsAll). Pulled BEFORE menu_items so the
+    // reconcile can run once inventory is in. No sync loop: upserts copy
+    // updated_at verbatim, so rows settle once synced_at catches up.
+    { table: "inventory_items",     direction: "both", fks: { restaurant_id: "restaurants", category_id: "categories" } },
     { table: "menu_items",      direction: "down", fks: { restaurant_id: "restaurants", category_id: "categories", inventory_item_id: "inventory_items" } },
     { table: "users",           direction: "down", fks: { restaurant_id: "restaurants", created_by: "users" } },
     // stylist_id (014) points at users, which a till already has from the pull.
