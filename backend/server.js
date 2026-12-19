@@ -846,6 +846,7 @@ const settingsRoutes = require("./routes/settingsRoutes");
 const inventoryRoutes = require("./routes/inventoryRoutes");
 const dayRoutes = require("./routes/dayRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
+const cloudReportRoutes = require("./routes/cloudReportRoutes");
 
 /*
 |--------------------------------------------------------------------------
@@ -891,6 +892,8 @@ app.use("/api/settings", settingsRoutes);
 app.use("/api/inventory", inventoryRoutes);
 app.use("/api/day", dayRoutes);
 app.use("/api/notifications", notificationRoutes);
+// Till-side proxy: a cashier's window onto this shop's full cloud reports.
+app.use("/api/cloud-reports", cloudReportRoutes);
 /*
 |--------------------------------------------------------------------------
 | Test Route

@@ -30,6 +30,8 @@ import BillEditModal from "../../components/Cashier/BillEditModal";
 import MenuAvailability from "../../components/Cashier/MenuAvailability";
 import PrinterSetup from "../../components/Cashier/PrinterSetup";
 import Inventory from "./Inventory";
+import Reports from "../Admin/Reports";
+import { getCloudReportsOverview } from "../../services/reportService";
 
 import { DEFAULT_BILL_FORMAT } from "../../utils/billPrinter";
 import { printBill as printCorrectedBill } from "../../utils/printBill";
@@ -143,6 +145,9 @@ function SalonPos() {
     const [todayBills, setTodayBills] = useState(0);
     const [now, setNow] = useState(new Date());
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    // "Online Reports": the salon's full cloud reports (full history), shown as a
+    // full-screen overlay so the front desk keeps its state.
+    const [showReports, setShowReports] = useState(false);
     const [activeView, setActiveView] = useState("billing");
 
     // ── Bills screen: correct a settled bill, then reprint ──────────
@@ -905,8 +910,23 @@ function SalonPos() {
                             {v.label}
                         </button>
                     ))}
+                    <button
+                        className="pos-nav-item"
+                        onClick={() => { setShowReports(true); setSidebarOpen(false); }}
+                    >
+                        📊 Reports
+                    </button>
                 </nav>
             </aside>
+
+            {showReports && (
+                <Reports
+                    fetchOverview={getCloudReportsOverview}
+                    chrome="plain"
+                    title="Online Reports"
+                    onClose={() => setShowReports(false)}
+                />
+            )}
 
             <header className="pos-topbar">
                 <button className="pos-hamburger" onClick={() => setSidebarOpen((o) => !o)} title="Menu" aria-label="Menu">

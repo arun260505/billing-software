@@ -1308,7 +1308,17 @@ function LoadingSkeleton() {
 
 /* ─────────────────────── main component ──────────────────────── */
 
-function Reports() {
+// Props let the SAME page serve two places:
+//   - Admin (default): fetches the till's own data, wrapped in the admin shell.
+//   - Cashier "Online Reports": fetchOverview reads the cloud (all tills + full
+//     history) and chrome="plain" renders a full-screen overlay with a Back
+//     button instead of the admin sidebar. onClose closes that overlay.
+function Reports({
+    fetchOverview = getReportsOverview,
+    chrome = "admin",
+    title = "Reports",
+    onClose
+} = {}) {
 
     const [preset, setPreset] = useState("today");
     const [appliedCustom, setAppliedCustom] = useState(null);
@@ -1320,6 +1330,7 @@ function Reports() {
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(false);
+    const [errorMsg, setErrorMsg] = useState("");
     const [retryTick, setRetryTick] = useState(0);
 
     const [tab, setTab] = useState("overview");
@@ -1340,14 +1351,22 @@ function Reports() {
 
         setLoading(true);
         setError(false);
+        setErrorMsg("");
 
-        getReportsOverview(range.from, range.to)
+        fetchOverview(range.from, range.to)
             .then((res) => {
                 if (cancelled) return;
                 setData(res.data.success ? res.data.data : null);
             })
-            .catch(() => {
-                if (!cancelled) setError(true);
+            .catch((err) => {
+                if (cancelled) return;
+                setError(true);
+                // The cloud proxy sends a plain-language reason (e.g. "No
+                // internet connection…") — show it verbatim so the cashier knows
+                // whether to reconnect or just retry.
+                setErrorMsg(
+                    err?.response?.data?.message || err?.friendlyMessage || ""
+                );
             })
             .finally(() => {
                 if (!cancelled) setLoading(false);
@@ -1357,7 +1376,7 @@ function Reports() {
             cancelled = true;
         };
 
-    }, [range.from, range.to, retryTick]);
+    }, [range.from, range.to, retryTick, fetchOverview]);
 
     const selectPreset = (key) => {
         setAppliedCustom(null);
@@ -1469,9 +1488,7 @@ function Reports() {
         }
     };
 
-    return (
-        <AdminLayout>
-
+    const page = (
             <div className="reports-page">
 
                 {/* header */}
@@ -1608,14 +1625,14 @@ function Reports() {
                 ) : error ? (
                     <div className="rp-state error">
                         <div className="rp-state-icon"><FaSyncAlt /></div>
-                        <h3>Unable to load reports.</h3>
-                        <p>Something went wrong while fetching report data.</p>
+                        <h3>{errorMsg ? "Can’t load reports" : "Unable to load reports."}</h3>
+                        <p>{errorMsg || "Something went wrong while fetching report data."}</p>
                         <button
                             type="button"
                             className="rp-retry"
                             onClick={() => setRetryTick((t) => t + 1)}
                         >
-                            Retry
+                            Try again
                         </button>
                     </div>
                 ) : !hasData ? (
@@ -1728,9 +1745,30 @@ function Reports() {
                 )}
 
             </div>
-
-        </AdminLayout>
     );
+
+    // Cashier "Online Reports": a full-screen overlay opened from the POS, so
+    // the billing screen underneath keeps its state. No admin sidebar.
+    if (chrome === "plain") {
+        return (
+            <div className="rp-standalone">
+                <div className="rp-standalone-bar">
+                    <button
+                        type="button"
+                        className="rp-standalone-back"
+                        onClick={() => (onClose ? onClose() : window.history.back())}
+                    >
+                        ← Back
+                    </button>
+                    <span className="rp-standalone-title">{title}</span>
+                    <span className="rp-standalone-badge">Live from cloud</span>
+                </div>
+                {page}
+            </div>
+        );
+    }
+
+    return <AdminLayout>{page}</AdminLayout>;
 }
 
 export default Reports;

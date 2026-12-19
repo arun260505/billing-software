@@ -7,6 +7,10 @@ const authMiddleware = require("../middleware/authMiddleware");
 router.post("/push", syncController.push);
 router.get("/pull", syncController.pull);
 
+// Read-only report overview for a till to proxy to its cashier (x-sync-key,
+// scoped to the restaurant the key belongs to). See cloudReportController.
+router.get("/reports", syncController.reports);
+
 // Admin "last synced" badge (staff-authenticated).
 router.get("/status", authMiddleware, syncController.status);
 

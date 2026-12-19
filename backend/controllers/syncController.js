@@ -2,6 +2,7 @@ const db = require("../config/db").promise();
 const { BY_TABLE } = require("../sync/syncTables");
 const { applyRows, serializeRows, getChangedSince } = require("../sync/syncEngine");
 const { syncKey } = require("../sync/syncConfig");
+const reportModel = require("../models/reportModel");
 
 // Machine credential check for the push/pull channel (not a staff login).
 // A request is authorised if it presents either the global dev key (SYNC_KEY
@@ -117,6 +118,87 @@ exports.status = async (req, res) => {
             [r.uuid]
         );
         res.json({ success: true, last_sync_at: row ? row.last_sync_at : null });
+    } catch (e) {
+        res.status(500).json({ success: false, message: e.message });
+    }
+};
+
+// Date-range check for the machine-authed reports read below. Mirrors
+// reportController.resolveRange: default to today, demand YYYY-MM-DD, cap the span.
+const REPORT_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const REPORT_MAX_RANGE_DAYS = 366;
+
+function resolveReportRange(from, to) {
+    if (!from && !to) {
+        const d = new Date();
+        const p = (n) => String(n).padStart(2, "0");
+        const today = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+        return { from: today, to: today };
+    }
+    if (!REPORT_DATE_RE.test(from || "") || !REPORT_DATE_RE.test(to || "")) {
+        return { error: "Invalid date range. Use YYYY-MM-DD for both from and to." };
+    }
+    if (from > to) {
+        return { error: "'from' date must be before or equal to 'to' date." };
+    }
+    const days =
+        Math.round((new Date(`${to}T00:00:00`) - new Date(`${from}T00:00:00`)) / 86400000) + 1;
+    if (days > REPORT_MAX_RANGE_DAYS) {
+        return { error: `Date range cannot exceed ${REPORT_MAX_RANGE_DAYS} days.` };
+    }
+    return { from, to };
+}
+
+// GET /api/sync/reports?restaurant_uuid=U&from=&to=
+// Machine-authed (x-sync-key, NOT a staff login) read of a restaurant's full
+// report overview from the cloud. A till proxies to this (see
+// cloudReportController) so a cashier can see the SAME aggregated reports the
+// owner sees online — all tills + full history — scoped to the one restaurant
+// the key belongs to. Read-only: it exposes nothing but report figures.
+exports.reports = async (req, res) => {
+    const { restaurant_uuid, from, to } = req.query;
+    const auth = await keyOk(req, res, restaurant_uuid);
+    if (!auth) return; // keyOk already sent 401
+
+    try {
+        // The per-restaurant key resolves to its own id; the global dev key
+        // (restaurantId null) falls back to the uuid the request names.
+        let restaurantId = auth.restaurantId;
+        let businessType = null;
+
+        if (restaurantId) {
+            const [[r]] = await db.query(
+                "SELECT business_type FROM restaurants WHERE id = ? LIMIT 1",
+                [restaurantId]
+            );
+            businessType = r ? r.business_type : null;
+        } else if (restaurant_uuid) {
+            const [[r]] = await db.query(
+                "SELECT id, business_type FROM restaurants WHERE uuid = ? LIMIT 1",
+                [restaurant_uuid]
+            );
+            if (r) {
+                restaurantId = r.id;
+                businessType = r.business_type;
+            }
+        }
+
+        if (!restaurantId) {
+            return res.status(400).json({ success: false, message: "Unknown restaurant." });
+        }
+
+        const range = resolveReportRange(from, to);
+        if (range.error) {
+            return res.status(400).json({ success: false, message: range.error });
+        }
+
+        const data = await reportModel.getOverview({
+            restaurantId,
+            from: range.from,
+            to: range.to,
+            businessType
+        });
+        res.json({ success: true, data });
     } catch (e) {
         res.status(500).json({ success: false, message: e.message });
     }

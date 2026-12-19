@@ -38,6 +38,8 @@ import { DEFAULT_KITCHEN_FORMAT } from "../../utils/kitchenPrinter";
 // only when the till cannot print directly.
 import { printBillNow, printKotNow } from "../../utils/printDispatch";
 import { isSalon } from "../../utils/businessType";
+import Reports from "../Admin/Reports";
+import { getCloudReportsOverview } from "../../services/reportService";
 import {
     DEFAULT_PRINTER_MODE,
     normalizePrinterMode,
@@ -82,6 +84,9 @@ function Dashboard() {
 
     // Left sidebar + which full-screen view is showing.
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    // "Online Reports": the shop's full cloud reports (all tills + history),
+    // shown as a full-screen overlay so this billing screen keeps its state.
+    const [showReports, setShowReports] = useState(false);
     const [activeView, setActiveView] = useState("dashboard");   // "dashboard" | "menu" | "bills" | "printer"
     // Bills screen: a settled bill opened for correction + reprint.
     const [editingBill, setEditingBill] = useState(null);        // the bill row
@@ -1342,8 +1347,23 @@ function Dashboard() {
                     >
                         🖨 Printer & Settings
                     </button>
+                    <button
+                        className="pos-nav-item"
+                        onClick={() => { setShowReports(true); setSidebarOpen(false); }}
+                    >
+                        📊 Reports
+                    </button>
                 </nav>
             </aside>
+
+            {showReports && (
+                <Reports
+                    fetchOverview={getCloudReportsOverview}
+                    chrome="plain"
+                    title="Online Reports"
+                    onClose={() => setShowReports(false)}
+                />
+            )}
 
             {/* ══ TOP BAR ══ */}
             <header className="pos-topbar">

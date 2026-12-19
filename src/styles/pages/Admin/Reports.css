@@ -12,6 +12,63 @@
     color: #1F2937;
 }
 
+/* ── Standalone "Online Reports" (cashier/receptionist) ─────
+   A full-screen overlay opened from the POS. No admin sidebar; the POS keeps
+   its state underneath. The report grid inside is unchanged. */
+.rp-standalone {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    background: #F5F7FB;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 0 18px 18px;
+}
+
+.rp-standalone-bar {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 -18px 14px;
+    padding: 12px 18px;
+    background: #fff;
+    border-bottom: 1px solid #E6E9F0;
+    box-shadow: 0 1px 4px rgba(16, 24, 40, 0.04);
+}
+
+.rp-standalone-back {
+    border: 1px solid #D7DCE6;
+    background: #fff;
+    color: #1F2937;
+    font-weight: 600;
+    font-size: 14px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.rp-standalone-back:hover { background: #F3F4F6; }
+
+.rp-standalone-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #111827;
+}
+
+.rp-standalone-badge {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 600;
+    color: #2563EB;
+    background: #EFF4FF;
+    border: 1px solid #DBE6FF;
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+
 /* ── Header ─────────────────────────────────────────────── */
 
 .rp-header {
