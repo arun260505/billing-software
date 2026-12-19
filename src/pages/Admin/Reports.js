@@ -1342,6 +1342,7 @@ function Reports({
     // paper width, and a short status line next to the button.
     const [paperSize, setPaperSize] = useState("thermal");
     const [slipMsg, setSlipMsg] = useState("");
+    const [confirmPrint, setConfirmPrint] = useState(false);
 
     const dateRef = useRef(null);
     const exportRef = useRef(null);
@@ -1401,16 +1402,13 @@ function Reports({
         return () => { cancelled = true; };
     }, [chrome]);
 
-    const printSlip = async () => {
+    // The Print button opens an in-app confirm modal (not the browser's own
+    // confirm dialog); the modal's Print button runs doPrintSlip.
+    const openPrintConfirm = () => { if (data) setConfirmPrint(true); };
+
+    const doPrintSlip = async () => {
+        setConfirmPrint(false);
         if (!data) return;
-        // Confirm before spooling to the counter printer, so a stray tap doesn't
-        // waste a roll.
-        const label = appliedCustom
-            ? `${range.from} to ${range.to}`
-            : (PRESET_LABELS[preset] || "this period");
-        if (!window.confirm(`Print the report summary for ${label} on the cashier printer?`)) {
-            return;
-        }
         setSlipMsg("Printing…");
         const r = await printReportSlipNow({
             data,
@@ -1656,7 +1654,7 @@ function Reports({
                         <button
                             type="button"
                             className="rp-btn"
-                            onClick={chrome === "plain" ? printSlip : () => window.print()}
+                            onClick={chrome === "plain" ? openPrintConfirm : () => window.print()}
                             disabled={!hasData}
                         >
                             <FaPrint />
@@ -1815,6 +1813,39 @@ function Reports({
                     <span className="rp-standalone-badge">Live from cloud</span>
                 </div>
                 {page}
+
+                {confirmPrint && (
+                    <div className="rp-modal-backdrop" onClick={() => setConfirmPrint(false)}>
+                        <div
+                            className="rp-modal"
+                            role="dialog"
+                            aria-modal="true"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <div className="rp-modal-icon"><FaPrint /></div>
+                            <h3 className="rp-modal-title">Print report summary?</h3>
+                            <p className="rp-modal-text">
+                                This will print <b>{rangeLabelText}</b> on the cashier printer.
+                            </p>
+                            <div className="rp-modal-actions">
+                                <button
+                                    type="button"
+                                    className="rp-modal-cancel"
+                                    onClick={() => setConfirmPrint(false)}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    className="rp-modal-ok"
+                                    onClick={doPrintSlip}
+                                >
+                                    Print
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
         );
     }
