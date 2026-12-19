@@ -1403,6 +1403,14 @@ function Reports({
 
     const printSlip = async () => {
         if (!data) return;
+        // Confirm before spooling to the counter printer, so a stray tap doesn't
+        // waste a roll.
+        const label = appliedCustom
+            ? `${range.from} to ${range.to}`
+            : (PRESET_LABELS[preset] || "this period");
+        if (!window.confirm(`Print the report summary for ${label} on the cashier printer?`)) {
+            return;
+        }
         setSlipMsg("Printing…");
         const r = await printReportSlipNow({
             data,

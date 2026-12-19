@@ -520,13 +520,13 @@ export function buildReportSlipText({
     if (rangeLabel) out.push(center(rangeLabel, W));
     out.push(repeat("=", W));
 
-    // ── Totals ──
-    out.push(lr("Total Sales", rs(k.total_sales), W));
-    out.push(lr(salon ? "Total Bills" : "Total Orders", String(k.total_orders || 0), W));
-    out.push(lr(salon ? "Average Bill" : "Average Order", rs(k.avg_order_value), W));
-    out.push(lr("Paid", rs(k.paid_amount), W));
-    if (Number(k.pending_amount) > 0) out.push(lr("Pending", rs(k.pending_amount), W));
-    if (Number(k.discounts) > 0) out.push(lr("Discounts", rs(k.discounts), W));
+    // ── Totals ── (bold, so the headline figures read across the counter)
+    out.push(bold(lr("Total Sales", rs(k.total_sales), W)));
+    out.push(bold(lr(salon ? "Total Bills" : "Total Orders", String(k.total_orders || 0), W)));
+    out.push(bold(lr(salon ? "Average Bill" : "Average Order", rs(k.avg_order_value), W)));
+    out.push(bold(lr("Paid", rs(k.paid_amount), W)));
+    if (Number(k.pending_amount) > 0) out.push(bold(lr("Pending", rs(k.pending_amount), W)));
+    if (Number(k.discounts) > 0) out.push(bold(lr("Discounts", rs(k.discounts), W)));
 
     // ── Payments ──
     const methods = (data.payments && data.payments.methods) || [];
