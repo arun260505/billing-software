@@ -4,6 +4,34 @@ const { success, error } = require("../utils/response");
 
 const TARGETS = ["cashier", "kitchen"];
 
+// Image bills are only ever this wide on a receipt roll: 80mm = 576 printable
+// dots, 58mm = 384. The client sends one of these; anything else is rejected so
+// a bad width can never shift the whole raster.
+const RASTER_WIDTHS = [384, 576];
+const MAX_RASTER_HEIGHT = 4000;   // a very long bill; guards against a runaway image
+
+/**
+ * Wrap a 1-bit bitmap (MSB-first, `bytesPerRow` bytes a row, 1 = black) in the
+ * ESC/POS raster command GS v 0, split into horizontal bands so even printers
+ * with a small raster buffer accept it, then reset + feed + partial-cut.
+ */
+function buildRaster(width, height, data) {
+    const bytesPerRow = Math.ceil(width / 8);
+    const xL = bytesPerRow & 0xff, xH = (bytesPerRow >> 8) & 0xff;
+    const BAND = 128;   // rows per GS v 0 command
+    const chunks = [];
+    chunks.push(Buffer.from([0x1b, 0x40]));        // ESC @  reset
+    chunks.push(Buffer.from([0x1b, 0x61, 0x00]));  // ESC a 0  align left
+    for (let y = 0; y < height; y += BAND) {
+        const rows = Math.min(BAND, height - y);
+        chunks.push(Buffer.from([0x1d, 0x76, 0x30, 0x00, xL, xH, rows & 0xff, (rows >> 8) & 0xff]));
+        chunks.push(data.slice(y * bytesPerRow, (y + rows) * bytesPerRow));
+    }
+    chunks.push(Buffer.from([0x0a, 0x0a]));                 // feed past the cutter
+    chunks.push(Buffer.from([0x1d, 0x56, 66, 0]));          // GS V 66 0  partial cut
+    return Buffer.concat(chunks);
+}
+
 /**
  * Which physical printer a receipt goes to, given the restaurant's setup.
  *
@@ -67,6 +95,77 @@ exports.print = (req, res) => {
                 printer: result.printer,
                 target
             });
+        });
+    });
+};
+
+// POST /api/print-image  { target, width, height, mono: base64(1-bit bitmap) }
+//
+// The till renders the bill to an image (so it prints in the app's own font,
+// matching the on-screen preview, instead of the printer's blocky built-in
+// font) and sends the 1-bit bitmap here. We wrap it in ESC/POS raster and spool
+// it to the same cashier printer. The caller falls back to text printing (POST
+// /api/print) if this path is unavailable or fails.
+exports.printImage = (req, res) => {
+    const restaurantId = req.user.restaurant_id;
+    if (!restaurantId) {
+        return error(res, "Restaurant context required.", 400);
+    }
+
+    const { target, width, height, mono } = req.body || {};
+
+    if (!TARGETS.includes(target)) {
+        return error(res, `target must be one of: ${TARGETS.join(", ")}.`, 400);
+    }
+    if (!RASTER_WIDTHS.includes(Number(width))) {
+        return error(res, "Unsupported receipt width.", 400);
+    }
+    const h = Number(height);
+    if (!Number.isInteger(h) || h < 1 || h > MAX_RASTER_HEIGHT) {
+        return error(res, "Bad receipt height.", 400);
+    }
+    if (typeof mono !== "string" || !mono) {
+        return error(res, "Nothing to print.", 400);
+    }
+
+    let data;
+    try {
+        data = Buffer.from(mono, "base64");
+    } catch (_) {
+        return error(res, "Bad image data.", 400);
+    }
+    const bytesPerRow = Math.ceil(Number(width) / 8);
+    if (data.length !== bytesPerRow * h) {
+        return error(res, "Image data size does not match width/height.", 400);
+    }
+
+    if (!directPrint.canPrint()) {
+        return error(res, "This server cannot print directly — it is not the till PC.", 501);
+    }
+
+    printerSettingModel.getPrinterSetting(restaurantId, (err, result) => {
+        if (err) return error(res, err.message, 500);
+
+        const setting = result.setting || {};
+        const { name, label } = resolvePrinter(setting, target);
+        if (!name) {
+            return error(res, `No ${label} is set. Choose one on the cashier's Printer page.`, 409);
+        }
+
+        let bytes;
+        try {
+            bytes = buildRaster(Number(width), h, data);
+        } catch (e) {
+            console.error("Raster build failed:", e);
+            return error(res, "Could not build the receipt image.", 500);
+        }
+
+        directPrint.printRaster(name, bytes, (printErr, printed) => {
+            if (printErr) {
+                console.error("Image print failed:", printErr.detail || printErr.message);
+                return error(res, printErr.userMessage || "Could not print.", 502);
+            }
+            return success(res, `Printed to ${printed.printer}.`, { printer: printed.printer, target });
         });
     });
 };

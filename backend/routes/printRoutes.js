@@ -15,4 +15,12 @@ router.post(
     printController.print
 );
 
+// Image (rasterised) bill: same printers/roles as text printing, used so a bill
+// prints in the app's own font instead of the printer's built-in one.
+router.post(
+    "/image",
+    roleMiddleware(["cashier", "admin", "waiter"]),
+    printController.printImage
+);
+
 module.exports = router;

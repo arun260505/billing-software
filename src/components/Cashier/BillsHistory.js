@@ -89,6 +89,7 @@ function BillsHistory({ onOpenBill, onWhatsApp, salon = false }) {
                                 <th>Bill No.</th>
                                 <th>{salon ? "Customer" : "Where"}</th>
                                 {salon && <th>Stylist</th>}
+                                {!salon && <th>Staff</th>}
                                 <th>Time</th>
                                 <th className="num">Items</th>
                                 <th>Paid via</th>
@@ -109,6 +110,7 @@ function BillsHistory({ onOpenBill, onWhatsApp, salon = false }) {
                                         <td className="bills-no">{b.order_number}</td>
                                         <td>{whereOf(b)}</td>
                                         {salon && <td>{b.stylist_name || "—"}</td>}
+                                        {!salon && <td>{b.employee_name || "—"}</td>}
                                         <td>{timeOf(b.created_at)}</td>
                                         <td className="num">{Number(b.item_count)}</td>
                                         <td>{cancelled ? "—" : (b.payment_method || "—")}</td>
