@@ -1,7 +1,6 @@
 import api from "../services/api";
 import { buildBillText, buildKotText, buildTestText, buildReportSlipText } from "./receiptText";
 import { printBill } from "./billPrinter";
-import { printBillImage } from "./billImagePrint";
 import { printKitchenTicket } from "./kitchenPrinter";
 import { printTestSlip } from "./testPrint";
 import { isNativeApp } from "../services/serverConfig";
@@ -75,30 +74,8 @@ async function dispatch({ payload, target, buildText, fallback }) {
     }
 }
 
-/**
- * The customer bill. Always the cashier printer.
- *
- * Prefers the IMAGE path, so the bill prints in the app's own font (matching the
- * on-screen preview) rather than the printer's blocky built-in font. If the
- * image path is unavailable or fails for any reason — not the till PC, no
- * printer chosen yet, a render error, the phone app — it falls straight back to
- * the proven text path (which itself falls back to the browser dialog). A bill
- * is never lost to the nicer-font attempt.
- */
-export async function printBillNow({ order = {}, restaurant = {}, format = {} }) {
-    const paper = (format && format.paper_size) || "thermal";
-
-    // The phone has no thermal printer; A4 is a full document, not a roll image.
-    if (!isNativeApp() && paper !== "a4") {
-        try {
-            const r = await printBillImage({ order, restaurant, format });
-            return { direct: true, mode: "image", printer: r && r.printer };
-        } catch (err) {
-            console.warn(`Image bill print unavailable (${reasonFrom(err)}); using text.`);
-            // fall through to the text path
-        }
-    }
-
+/** The customer bill. Always the cashier printer. */
+export function printBillNow({ order = {}, restaurant = {}, format = {} }) {
     return dispatch({
         payload: { order, restaurant, format },
         target: "cashier",

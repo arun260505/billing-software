@@ -167,48 +167,27 @@ export function generateBillHtml({ order = {}, restaurant = {}, format = {} }) {
 
     // Paired left/right the way the reference bill reads: Date | Dine In,
     // Cashier | Bill No. Anything switched off simply drops out of the pairing.
-    // Each field as its own cell (empty string when off/absent), so the fixed
-    // layout below can leave a slot blank without moving the others.
-    const cDate = cfg.show_date ? `<strong>Date:</strong> ${dateStr}` : "";
-    const cType = cfg.show_table_name
-        ? (isParcel ? `<strong>Take Away</strong>` : `<strong>Dine In:</strong> ${escapeHtml(seatValue)}`)
-        : "";
-    const cTime = cfg.show_time ? `<strong>Time:</strong> ${timeStr}` : "";
-    const cWaiter = (cfg.show_waiter_name && (order.waiter_name || order.waiter))
-        ? `<strong>Waiter:</strong> ${escapeHtml(order.waiter_name || order.waiter)}`
-        : "";
+    const metaRows = [];
+    if (cfg.show_date) metaRows.push(`<strong>Date:</strong> ${dateStr}`);
+    if (cfg.show_table_name) metaRows.push(isParcel ? `<strong>Take Away</strong>` : `<strong>Dine In:</strong> ${escapeHtml(seatValue)}`);
+    if (cfg.show_time) metaRows.push(`<strong>Time:</strong> ${timeStr}`);
+    if (cfg.show_waiter_name && (order.waiter_name || order.waiter)) metaRows.push(`<strong>Waiter:</strong> ${escapeHtml(order.waiter_name || order.waiter)}`);
     // cashier_label: a salon's front desk prints as "Receptionist".
-    const cCashier = (cfg.show_cashier_name && (order.cashier_name || order.cashier))
-        ? `<strong>${escapeHtml(order.cashier_label || "Cashier")}:</strong> ${escapeHtml(order.cashier_name || order.cashier)}`
-        : "";
-    let cBillNo = "";
+    if (cfg.show_cashier_name && (order.cashier_name || order.cashier)) metaRows.push(`<strong>${escapeHtml(order.cashier_label || "Cashier")}:</strong> ${escapeHtml(order.cashier_name || order.cashier)}`);
     if (cfg.show_order_number && orderNumber) {
         // Tasty Travel: the number alone prints large (the label stays small).
         const num = wantsBigBillNo(restaurant)
             ? `<strong style="font-size: ${isA4 ? "22px" : is58mm ? "16px" : "20px"}; line-height: 1;">${escapeHtml(orderNumber)}</strong>`
             : escapeHtml(orderNumber);
-        cBillNo = `<strong>Bill No.:</strong> ${num}`;
+        metaRows.push(`<strong>Bill No.:</strong> ${num}`);
     }
     // A salon bill always names the stylist who did the work.
-    const cStylist = order.stylist_name ? `<strong>Stylist:</strong> ${escapeHtml(order.stylist_name)}` : "";
-
-    // Default pairing (unchanged for ordinary shops): anything off drops out.
-    const metaRows = [cDate, cType, cTime, cWaiter, cCashier, cBillNo, cStylist].filter(Boolean);
+    if (order.stylist_name) metaRows.push(`<strong>Stylist:</strong> ${escapeHtml(order.stylist_name)}`);
 
     if (isA4) {
         metaHtml += `<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; background: #f8fafc; padding: 12px; border-radius: 6px; border: 1px solid #e2e8f0;">`;
         metaRows.forEach((r) => { metaHtml += `<div>${r}</div>`; });
         metaHtml += `</div>`;
-    } else if (wantsBigBillNo(restaurant)) {
-        // Fixed layout (Tasty Travel / InWallz): Cashier and the big Bill No. never
-        // move; the Waiter slot simply blanks when a cashier rang the order in
-        // directly. Matches the approved on-screen preview and the printed image.
-        const row = (l, r) =>
-            `<div style="display: flex; margin-bottom: 2px;"><div style="width: 52%;">${l || ""}</div><div style="width: 48%;">${r || ""}</div></div>`;
-        metaHtml += row(cDate, cTime);
-        metaHtml += row(cType, cWaiter);
-        metaHtml += row(cCashier, cBillNo);
-        if (cStylist) metaHtml += row(cStylist, "");
     } else {
         for (let i = 0; i < metaRows.length; i += 2) {
             metaHtml += `<div style="display: flex; margin-bottom: 2px;">`;
