@@ -39,6 +39,9 @@ import {
 import AdminLayout from "../../layouts/AdminLayout";
 import { getReportsOverview } from "../../services/reportService";
 import { isSalon } from "../../utils/businessType";
+import authService from "../../services/authService";
+import billingFormatService from "../../services/billingFormatService";
+import { printReportSlipNow } from "../../utils/printDispatch";
 
 import "../../styles/pages/Admin/Reports.css";
 
@@ -1335,6 +1338,11 @@ function Reports({
 
     const [tab, setTab] = useState("overview");
 
+    // Thermal slip print (till / "plain" chrome only): the shop's bill-printer
+    // paper width, and a short status line next to the button.
+    const [paperSize, setPaperSize] = useState("thermal");
+    const [slipMsg, setSlipMsg] = useState("");
+
     const dateRef = useRef(null);
     const exportRef = useRef(null);
 
@@ -1377,6 +1385,35 @@ function Reports({
         };
 
     }, [range.from, range.to, retryTick, fetchOverview]);
+
+    // On the till (plain chrome) the slip prints on the bill printer, so match
+    // its paper width (58mm vs 80mm). Fetched once; harmless if it fails.
+    useEffect(() => {
+        if (chrome !== "plain") return undefined;
+        let cancelled = false;
+        billingFormatService.getBillingFormat()
+            .then((res) => {
+                if (cancelled) return;
+                const fmt = res?.data?.data?.format;
+                if (fmt?.paper_size) setPaperSize(fmt.paper_size);
+            })
+            .catch(() => { /* default 'thermal' (80mm) is fine */ });
+        return () => { cancelled = true; };
+    }, [chrome]);
+
+    const printSlip = async () => {
+        if (!data) return;
+        setSlipMsg("Printing…");
+        const r = await printReportSlipNow({
+            data,
+            restaurantName: authService.getUser()?.restaurant_name || "InWallz",
+            salon: isSalon(),
+            range,
+            paperSize
+        });
+        setSlipMsg(r?.direct ? "Sent to printer ✓" : (r?.reason || "Opened print dialog"));
+        setTimeout(() => setSlipMsg(""), 4000);
+    };
 
     const selectPreset = (key) => {
         setAppliedCustom(null);
@@ -1566,6 +1603,7 @@ function Reports({
                             )}
                         </div>
 
+                        {chrome !== "plain" && (
                         <div className="rp-dropdown" ref={exportRef}>
                             <button
                                 type="button"
@@ -1605,16 +1643,21 @@ function Reports({
                                 </div>
                             )}
                         </div>
+                        )}
 
                         <button
                             type="button"
                             className="rp-btn"
-                            onClick={() => window.print()}
+                            onClick={chrome === "plain" ? printSlip : () => window.print()}
                             disabled={!hasData}
                         >
                             <FaPrint />
-                            Print
+                            {chrome === "plain" ? "Print slip" : "Print"}
                         </button>
+
+                        {chrome === "plain" && slipMsg && (
+                            <span className="rp-slip-msg">{slipMsg}</span>
+                        )}
 
                     </div>
                 </div>

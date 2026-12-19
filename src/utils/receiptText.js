@@ -466,6 +466,105 @@ export function buildTestText({ printerName = "", role = "", restaurantName = ""
     return out.join("\n");
 }
 
-const receiptText = { buildBillText, buildKotText, buildTestText };
+/**
+ * A day/period REPORT summary as a thermal slip, for the cashier printer on a
+ * till. Same width + helpers as the bill, so it lines up on the same roll. Fed
+ * the Reports "overview" payload (see backend/models/reportModel.getOverview),
+ * so it prints exactly the figures shown on screen for the selected range.
+ *
+ * Sections: totals (sales / orders / average / paid), payment summary (count +
+ * amount per method), staff (or stylist) report (bills + sales), and every item
+ * sold with its quantity. A salon reads "Bills"/"Stylist"/"Services".
+ */
+export function buildReportSlipText({
+    data = {},
+    restaurantName = "",
+    salon = false,
+    range = {},
+    paperSize = "thermal"
+} = {}) {
+    const W = widthFor(paperSize);
+    const out = [];
+
+    // "Rs " with grouping for the headline figures; bare grouped number for the
+    // aligned columns (no currency mark, exactly like the bill's item columns).
+    const rs = (n) => `${RUPEE} ${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const amt = (n) => Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    const fmtDate = (iso) => {
+        if (!iso) return "";
+        const d = new Date(`${iso}T00:00:00`);
+        return Number.isNaN(d.getTime())
+            ? String(iso)
+            : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+    };
+    const rangeLabel = range.from
+        ? (range.from === range.to ? fmtDate(range.from) : `${fmtDate(range.from)} - ${fmtDate(range.to)}`)
+        : "";
+
+    // Three-column rows (name | count | amount). The money column never clips (a
+    // clipped amount would be a wrong number); the name column absorbs the rest.
+    const wide = W >= 40;
+    const amtW = wide ? 13 : 12;
+    const midW = wide ? 6 : 4;
+    const nameW = W - amtW - midW;
+    const three = (a, b, c) => cell(a, nameW) + cell(b, midW, true) + cell(c, amtW, true);
+    const qtyW = 6;
+    const nameQ = (a, b) => cell(a, W - qtyW) + cell(b, qtyW, true);
+
+    const k = data.kpis || {};
+
+    // ── Header ──
+    out.push(heading(center((restaurantName || "InWallz").toUpperCase(), W)));
+    out.push(bold(center("Report Summary", W)));
+    if (rangeLabel) out.push(center(rangeLabel, W));
+    out.push(repeat("=", W));
+
+    // ── Totals ──
+    out.push(lr("Total Sales", rs(k.total_sales), W));
+    out.push(lr(salon ? "Total Bills" : "Total Orders", String(k.total_orders || 0), W));
+    out.push(lr(salon ? "Average Bill" : "Average Order", rs(k.avg_order_value), W));
+    out.push(lr("Paid", rs(k.paid_amount), W));
+    if (Number(k.pending_amount) > 0) out.push(lr("Pending", rs(k.pending_amount), W));
+    if (Number(k.discounts) > 0) out.push(lr("Discounts", rs(k.discounts), W));
+
+    // ── Payments ──
+    const methods = (data.payments && data.payments.methods) || [];
+    const pending = (data.payments && data.payments.pending) || { orders: 0, amount: 0 };
+    if (methods.length || Number(pending.orders) > 0) {
+        out.push(repeat("-", W));
+        out.push(bold(three("PAYMENTS", "No.", "Amount")));
+        methods.forEach((m) => out.push(three(m.method, m.transactions, amt(m.amount))));
+        if (Number(pending.orders) > 0) out.push(three("Pending", pending.orders, amt(pending.amount)));
+    }
+
+    // ── Staff / Stylist ──
+    const staff = data.staff || [];
+    if (staff.length) {
+        out.push(repeat("-", W));
+        out.push(bold(three(salon ? "STYLIST REPORT" : "STAFF REPORT", "Bills", "Sales")));
+        staff.forEach((s) => out.push(three(s.name, s.orders, amt(s.sales))));
+    }
+
+    // ── Items / Services sold (all of them) ──
+    const items = data.top_items || [];
+    if (items.length) {
+        out.push(repeat("-", W));
+        out.push(bold(nameQ(salon ? "SERVICES DONE" : "ITEMS SOLD", "Qty")));
+        items.forEach((it) => out.push(nameQ(it.item_name, it.qty)));
+    }
+
+    out.push(repeat("-", W));
+    const now = new Date();
+    out.push(center(
+        `Printed ${now.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}, ` +
+        `${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
+        W
+    ));
+
+    return out.join("\n");
+}
+
+const receiptText = { buildBillText, buildKotText, buildTestText, buildReportSlipText };
 
 export default receiptText;

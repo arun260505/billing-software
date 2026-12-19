@@ -1,5 +1,5 @@
 import api from "../services/api";
-import { buildBillText, buildKotText, buildTestText } from "./receiptText";
+import { buildBillText, buildKotText, buildTestText, buildReportSlipText } from "./receiptText";
 import { printBill } from "./billPrinter";
 import { printKitchenTicket } from "./kitchenPrinter";
 import { printTestSlip } from "./testPrint";
@@ -94,6 +94,17 @@ export function printKotNow({ order = {}, restaurant = {}, format = {} }) {
     });
 }
 
+/** A report summary slip. Always the cashier (billing) printer, never the
+ *  kitchen. Fallback is the browser dialog so a report can still reach paper. */
+export function printReportSlipNow({ data = {}, restaurantName = "", salon = false, range = {}, paperSize = "thermal" }) {
+    return dispatch({
+        payload: { data, restaurantName, salon, range, paperSize },
+        target: "cashier",
+        buildText: buildReportSlipText,
+        fallback: () => { try { window.print(); } catch { /* no window */ } }
+    });
+}
+
 /** The Test print button on the cashier's Printer page. */
 export function printTestNow({ printerName = "", role = "", restaurantName = "", target = "cashier" }) {
     return dispatch({
@@ -104,6 +115,6 @@ export function printTestNow({ printerName = "", role = "", restaurantName = "",
     });
 }
 
-const printDispatch = { printBillNow, printKotNow, printTestNow };
+const printDispatch = { printBillNow, printKotNow, printTestNow, printReportSlipNow };
 
 export default printDispatch;
