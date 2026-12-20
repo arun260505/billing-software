@@ -210,51 +210,53 @@ export function buildBillText({ order = {}, restaurant = {}, format = {} }) {
     // columns (see the emphasis note above). Every other shop keeps it inline.
     const bigBillNo = cfg.show_order_number && orderNumber && wantsBigBillNo(restaurant);
 
-    const metaBits = [];
-    if (cfg.show_date) metaBits.push(`Date: ${dateStr}`);
-    // Tasty Travel layout: Date|Time on the first line, then Type|Bill No on the
-    // SAME next line (Type on the left, the big Bill No on the right). So push Time
-    // right after Date here, and the "Type:" line after it; the big Bill No then
-    // rides on the right of that Type line (below). Other shops keep the old order
-    // (Date|Type, Time|...), with the plain "Take Away" / "Dine In: <seat>".
-    if (bigBillNo && cfg.show_time) metaBits.push(`Time: ${timeStr}`);
-    if (cfg.show_table_name) {
-        if (bigBillNo) metaBits.push(isParcel ? "Type: Take Away" : `Type: Dine-In ${seatValue}`);
-        else metaBits.push(isParcel ? "Take Away" : `Dine In: ${seatValue}`);
-    }
-    if (!bigBillNo && cfg.show_time) metaBits.push(`Time: ${timeStr}`);
-    if (cfg.show_waiter_name && (order.waiter_name || order.waiter)) metaBits.push(`Waiter: ${order.waiter_name || order.waiter}`);
-    // cashier_label: a salon's front desk prints as "Receptionist".
-    if (cfg.show_cashier_name && (order.cashier_name || order.cashier)) metaBits.push(`${order.cashier_label || "Cashier"}: ${order.cashier_name || order.cashier}`);
-    if (cfg.show_order_number && orderNumber && !bigBillNo) metaBits.push(`Bill No.: ${orderNumber}`);
-    // Salon bill: with ONE stylist for the whole bill, name them here as before.
-    // With two or more, drop this line and name the stylist under each service below.
+    // Tasty Travel nudges the right-hand column a little further right than usual.
+    const leftW = Math.ceil(W * (bigBillNo ? 0.58 : 0.52));
+
+    // Salon bill: with ONE stylist for the whole bill, name them in the meta; with
+    // two or more, drop that line and name the stylist under each service below.
+    // Computed here because the items loop further down also needs multiStylist.
     const billStylists = [...new Set((items || []).map((i) => (i.stylist_name || "").trim()).filter(Boolean))];
     const multiStylist = billStylists.length > 1;
-    if (order.stylist_name && !multiStylist) metaBits.push(`Stylist: ${order.stylist_name}`);
 
-    // Tasty Travel nudges the right-hand column (Time, and the big Bill No under it)
-    // a little further right than the usual 52%.
-    const leftW = Math.ceil(W * (bigBillNo ? 0.58 : 0.52));
     const metaRows = [];
-    for (let i = 0; i < metaBits.length; i += 2) {
-        metaRows.push((cell(metaBits[i], leftW) + (metaBits[i + 1] || "")).trimEnd());
-    }
-
-    // Tasty Travel's big bill number rides on the RIGHT of the LAST date/time line
-    // (right-aligned, triple size + bold) instead of a line of its own - so it sits
-    // up beside the date/time with no gap above it. "Bill No" + the number travel
-    // together; the label has no trailing dot. huge() is GS ! triple size, so each
-    // digit prints ~3 columns wide; account for that when placing the group.
     if (bigBillNo) {
-        const bnLabel = "Bill No: ";
-        const idx = metaRows.length ? metaRows.length - 1 : 0;
-        const left = metaRows[idx] || "";
-        // Start the "Bill No:" group at the right-hand column - the SAME x as the
-        // "Type:" value on the line above - so the two labels line up; the big
-        // number then runs off to the right from there.
-        const startCol = Math.max(left.length + 1, leftW);
-        metaRows[idx] = left + repeat(" ", startCol - left.length) + bnLabel + bold(big2(orderNumber));
+        // FIXED meta layout for Tasty Travel / InWallz — the Cashier and the big
+        // Bill No keep a constant position no matter who took the order:
+        //   Date            | Time
+        //   Type: Dine-In N | Waiter: <name>   (Waiter slot EMPTY when none)
+        //   Cashier: <name> | Bill No: <BIG>
+        // When a cashier bills directly (no waiter), only the Waiter slot goes
+        // blank — the Cashier line and the big Bill No do NOT shift up, so the
+        // counter always finds the Bill No in the same place.
+        const waiter = (cfg.show_waiter_name && (order.waiter_name || order.waiter))
+            ? `Waiter: ${order.waiter_name || order.waiter}` : "";
+        // cashier_label: a salon's front desk prints as "Receptionist".
+        const cashier = (cfg.show_cashier_name && (order.cashier_name || order.cashier))
+            ? `${order.cashier_label || "Cashier"}: ${order.cashier_name || order.cashier}` : "";
+        const typeLabel = isParcel ? "Type: Take Away" : `Type: Dine-In ${seatValue}`;
+
+        if (cfg.show_date || cfg.show_time) {
+            metaRows.push((cell(cfg.show_date ? `Date: ${dateStr}` : "", leftW) + (cfg.show_time ? `Time: ${timeStr}` : "")).trimEnd());
+        }
+        if (cfg.show_table_name || waiter) {
+            metaRows.push((cell(cfg.show_table_name ? typeLabel : "", leftW) + waiter).trimEnd());
+        }
+        // Cashier on the LEFT of its own line, the big Bill No on the RIGHT.
+        metaRows.push(cell(cashier, leftW) + "Bill No: " + bold(big2(orderNumber)));
+    } else {
+        const metaBits = [];
+        if (cfg.show_date) metaBits.push(`Date: ${dateStr}`);
+        if (cfg.show_table_name) metaBits.push(isParcel ? "Take Away" : `Dine In: ${seatValue}`);
+        if (cfg.show_time) metaBits.push(`Time: ${timeStr}`);
+        if (cfg.show_waiter_name && (order.waiter_name || order.waiter)) metaBits.push(`Waiter: ${order.waiter_name || order.waiter}`);
+        // cashier_label: a salon's front desk prints as "Receptionist".
+        if (cfg.show_cashier_name && (order.cashier_name || order.cashier)) metaBits.push(`${order.cashier_label || "Cashier"}: ${order.cashier_name || order.cashier}`);
+        if (cfg.show_order_number && orderNumber) metaBits.push(`Bill No.: ${orderNumber}`);
+        if (order.stylist_name && !multiStylist) metaBits.push(`Stylist: ${order.stylist_name}`);
+        for (let i = 0; i < metaBits.length; i += 2) {
+            metaRows.push((cell(metaBits[i], leftW) + (metaBits[i + 1] || "")).trimEnd());
+        }
     }
     metaRows.forEach((r) => out.push(r));
 
