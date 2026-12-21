@@ -12,7 +12,11 @@
 export const PRINTER_MODES = {
     CASHIER_KDS: "cashier_kds",
     DUAL_PRINTER: "dual_printer",
-    SINGLE_PRINTER: "single_printer"
+    SINGLE_PRINTER: "single_printer",
+    // Billing-only shops (no kitchen at all): no kitchen printer, no display, and
+    // no "Send to Kitchen" step. A table order is simply SAVED to the table and
+    // billed later; counter/online orders go straight to the bill.
+    NO_KITCHEN: "no_kitchen"
 };
 
 // Existing restaurants keep today's behaviour until an admin picks something else.
@@ -42,6 +46,14 @@ export const PRINTER_MODE_OPTIONS = [
         description:
             "One printer does everything. A counter/walk-in order prints two bills back to back — the customer bill, then the kitchen bill. Table orders print the customer bill only; the kitchen is told the order by hand.",
         flow: ["Counter order → customer bill, then kitchen bill", "Table order → customer bill only"]
+    },
+    {
+        value: PRINTER_MODES.NO_KITCHEN,
+        title: "No kitchen (billing only)",
+        subtitle: "1 printer · no kitchen at all",
+        description:
+            "No kitchen printer or display, and no \"Send to Kitchen\" step. Counter and online orders go straight to the bill. A table order is Saved to the table and billed later. No kitchen ticket ever prints.",
+        flow: ["Counter / online order → bill", "Table order → Save to table, settle later"]
     }
 ];
 
@@ -80,6 +92,14 @@ const PRINTER_SLOTS = {
             role: "Customer bills + kitchen bills",
             hint: "One printer does both. A counter order prints the customer bill, then the kitchen bill."
         }
+    ],
+    [PRINTER_MODES.NO_KITCHEN]: [
+        {
+            key: "cashier_printer",
+            label: "Bill printer",
+            role: "Customer bills",
+            hint: "The only printer. There is no kitchen printer — nothing is ever sent to a kitchen."
+        }
     ]
 };
 
@@ -114,6 +134,15 @@ export function shouldPrintKotWithBill(mode, isCounterOrder) {
     );
 }
 
+/**
+ * Billing-only shop: no kitchen at all. The POS drops the "Send to Kitchen" step
+ * — a table order is "Saved" to the table instead, and counter/online orders go
+ * straight to the bill. (shouldPrintKot* already return false for this mode.)
+ */
+export function isNoKitchenMode(mode) {
+    return normalizePrinterMode(mode) === PRINTER_MODES.NO_KITCHEN;
+}
+
 const printerMode = {
     PRINTER_MODES,
     DEFAULT_PRINTER_MODE,
@@ -122,7 +151,8 @@ const printerMode = {
     isValidPrinterMode,
     normalizePrinterMode,
     shouldPrintKotOnSend,
-    shouldPrintKotWithBill
+    shouldPrintKotWithBill,
+    isNoKitchenMode
 };
 
 export default printerMode;

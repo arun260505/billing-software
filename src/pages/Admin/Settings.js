@@ -8,6 +8,7 @@ import {
     normalizePrinterMode
 } from "../../utils/printerMode";
 import { isSalon } from "../../utils/businessType";
+import { SETTINGS_CHANNELS } from "../../utils/orderChannels";
 import {
     BILL_DELIVERY,
     DEFAULT_WHATSAPP_TEMPLATE,
@@ -842,6 +843,10 @@ function TabPrintersKitchen() {
     // off = the waiter's bill goes to the cashier to print + settle.
     const [savedWaiterBill, setSavedWaiterBill] = useState(false);
     const [waiterBill, setWaiterBill] = useState(false);
+    // Optional order channels enabled for this shop (CSV stored; array here).
+    // Counter + Table are always on and are not part of this list.
+    const [savedChannels, setSavedChannels] = useState("");
+    const [channels, setChannels] = useState([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [notice, setNotice] = useState("");
@@ -861,6 +866,9 @@ function TabPrintersKitchen() {
             const wb = Boolean(Number(res.data?.data?.setting?.waiter_can_print_bill));
             setSavedWaiterBill(wb);
             setWaiterBill(wb);
+            const ch = String(res.data?.data?.setting?.order_channels || "");
+            setSavedChannels(ch);
+            setChannels(ch.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
             setLoadError("");
         } catch (err) {
             console.error("Failed to load printer settings:", err);
@@ -882,13 +890,17 @@ function TabPrintersKitchen() {
         setSaving(true);
         setNotice("");
         try {
-            const res = await printerSettingService.savePrinterSetting({ printer_mode: mode, waiter_can_print_bill: waiterBill ? 1 : 0 });
+            const channelsCsv = channels.join(",");
+            const res = await printerSettingService.savePrinterSetting({ printer_mode: mode, waiter_can_print_bill: waiterBill ? 1 : 0, order_channels: channelsCsv });
             const current = normalizePrinterMode(res.data?.data?.setting?.printer_mode);
             setSavedMode(current);
             setMode(current);
             const wb = Boolean(Number(res.data?.data?.setting?.waiter_can_print_bill));
             setSavedWaiterBill(wb);
             setWaiterBill(wb);
+            const ch = String(res.data?.data?.setting?.order_channels ?? channelsCsv);
+            setSavedChannels(ch);
+            setChannels(ch.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
             setNotice("Printer setup saved. The cashier and waiter screens pick it up within a few seconds.");
         } catch (err) {
             console.error("Failed to save printer settings:", err);
@@ -898,7 +910,20 @@ function TabPrintersKitchen() {
         }
     };
 
-    const dirty = mode !== savedMode || waiterBill !== savedWaiterBill;
+    const channelsKey = (v) => (Array.isArray(v) ? v : String(v || "").split(","))
+        .map((s) => s.trim().toLowerCase()).filter(Boolean).sort().join(",");
+    // Turn a whole settings row on/off. A row may carry several keys (Swiggy /
+    // Zomato), which are stored separately but switched together.
+    const toggleChannelGroup = (keys) => {
+        setChannels((prev) => {
+            const on = keys.every((k) => prev.includes(k));
+            return on ? prev.filter((k) => !keys.includes(k)) : [...prev, ...keys.filter((k) => !prev.includes(k))];
+        });
+        setNotice("");
+    };
+    const dirty = mode !== savedMode
+        || waiterBill !== savedWaiterBill
+        || channelsKey(channels) !== channelsKey(savedChannels);
 
     return (
         <>
@@ -979,6 +1004,56 @@ function TabPrintersKitchen() {
                     </label>
                 )}
             </section>
+
+            {!isSalon() && !loading && (
+                <section className="set-section">
+                    <div className="set-section-head">
+                        <h3>Order Types</h3>
+                        <p>
+                            Choose which order types the cashier can tag a bill with. Counter and
+                            Table are always on. Turn on the extras this shop actually takes — they
+                            show up as buttons on the cashier screen and are kept apart in reports.
+                        </p>
+                    </div>
+
+                    <div className="set-channels">
+                        <label className="set-channel-row set-channel-locked">
+                            <input type="checkbox" checked disabled readOnly />
+                            <span className="set-channel-text">
+                                <strong>Counter</strong>
+                                <span className="set-channel-sub">Walk-in billing. Always on.</span>
+                            </span>
+                            <span className="set-channel-lock" aria-hidden>🔒</span>
+                        </label>
+                        <label className="set-channel-row set-channel-locked">
+                            <input type="checkbox" checked disabled readOnly />
+                            <span className="set-channel-text">
+                                <strong>Table</strong>
+                                <span className="set-channel-sub">Dine-in on a table. Always on.</span>
+                            </span>
+                            <span className="set-channel-lock" aria-hidden>🔒</span>
+                        </label>
+
+                        {SETTINGS_CHANNELS.map((ch) => {
+                            const on = ch.keys.every((k) => channels.includes(k));
+                            return (
+                                <label className="set-channel-row" key={ch.id}>
+                                    <input
+                                        type="checkbox"
+                                        checked={on}
+                                        disabled={saving}
+                                        onChange={() => toggleChannelGroup(ch.keys)}
+                                    />
+                                    <span className="set-channel-text">
+                                        <strong>{ch.icon ? `${ch.icon} ` : ""}{ch.label}</strong>
+                                        {ch.sub && <span className="set-channel-sub">{ch.sub}</span>}
+                                    </span>
+                                </label>
+                            );
+                        })}
+                    </div>
+                </section>
+            )}
 
             <div className="set-section-footer">
                 <button className="set-save-btn" onClick={handleSave} disabled={loading || saving || !dirty}>

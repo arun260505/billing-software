@@ -31,6 +31,10 @@ router.delete("/item/:itemId", staff, requireApproval("cancel_order"), orderCont
 router.post("/table/:tableId/settle", roleMiddleware(["admin", "cashier", "waiter"]), restaurantOnly, orderController.settleTable);
 router.post("/table/:tableId/item", staff, restaurantOnly, orderController.addBillItem);   // add an item to the bill
 router.get("/today-count", staff, orderController.getTodaysOrderCount);
+// Phone-order recall: the last name used for a phone number (returning customer).
+router.get("/customer-by-phone", takers, orderController.getCustomerByPhone);
+// Live suggestions as the cashier types a phone number (>= 3 digits).
+router.get("/customer-suggest", takers, orderController.suggestCustomersByPhone);
 
 // Bills screen — settled bills that can be corrected and reprinted.
 // These sit above "/:id" so "bills" is never read as an order id.

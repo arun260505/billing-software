@@ -173,6 +173,23 @@ const getOverview = async ({ restaurantId, from, to, businessType }) => {
           AND DATE(o.created_at) BETWEEN ? AND ?
     `;
 
+    // Phone-order delivery charges, totalled on their OWN line. Stored as an
+    // itemised order_charges row named 'Delivery Charge' (see BillModal), so it is
+    // reported apart from every other charge even though it sits inside
+    // charges_total / grand_total.
+    const deliveryChargesSql = `
+        SELECT
+            IFNULL(SUM(oc.amount), 0) AS delivery_charges,
+            COUNT(DISTINCT oc.order_id) AS delivery_orders
+        FROM order_charges oc
+        INNER JOIN orders o ON oc.order_id = o.id
+        WHERE o.restaurant_id = ?
+          AND o.payment_status = 'Paid'
+          AND o.order_status <> 'Cancelled'
+          AND oc.charge_name = 'Delivery Charge'
+          AND DATE(o.created_at) BETWEEN ? AND ?
+    `;
+
     const seriesSql = `
         SELECT
             DATE_FORMAT(o.created_at, '%Y-%m-%d') AS date,
@@ -383,7 +400,8 @@ const getOverview = async ({ restaurantId, from, to, businessType }) => {
         kpiRows, cancelledRows, chargesRows, seriesRows, orderTypeRows,
         methodRows, pendingRows, topItemRows, lowItemRows, peakRows,
         kitchenOrderRows, kitchenCountRows, staffRows, tableRows,
-        chargeConfigRows, settingsRows, comparisonRows, hourlyRows
+        chargeConfigRows, settingsRows, comparisonRows, hourlyRows,
+        deliveryRows
     ] = await Promise.all([
         q(kpisSql, [restaurantId, from, to]),
         q(cancelledSql, [restaurantId, from, to]),
@@ -402,7 +420,8 @@ const getOverview = async ({ restaurantId, from, to, businessType }) => {
         q(chargesConfigSql, [restaurantId]),
         q(settingsSql, [restaurantId]),
         q(comparisonKpisSql, [restaurantId, prevFrom, prevTo]),
-        q(hourlySql, [restaurantId, from, to])
+        q(hourlySql, [restaurantId, from, to]),
+        q(deliveryChargesSql, [restaurantId, from, to])
     ]);
 
     // Fill missing calendar days so the trend chart never shows gaps.
@@ -506,6 +525,10 @@ const getOverview = async ({ restaurantId, from, to, businessType }) => {
             discounts: num(k.discounts),
             tax: taxTotal,
             charges_collected: num(chargesRows[0] && chargesRows[0].charges_collected),
+            // Phone-order delivery charges, totalled separately (also part of
+            // charges_collected / total_sales above, just broken out here).
+            delivery_charges: num(deliveryRows[0] && deliveryRows[0].delivery_charges),
+            delivery_orders: num(deliveryRows[0] && deliveryRows[0].delivery_orders),
             avg_order_value: Math.round(num(k.avg_order_value)),
             cancelled_orders: num(cancelledRows[0] && cancelledRows[0].cancelled_orders)
         },

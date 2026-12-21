@@ -169,6 +169,9 @@ const createOrder = (order, callback) => {
             stylist_id,
             order_number,
             order_type,
+            source,
+            customer_phone,
+            cust_name,
             order_status,
             subtotal,
             discount,
@@ -180,7 +183,7 @@ const createOrder = (order, callback) => {
             notes,
             no_kitchen
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     db.query(sql, [
@@ -191,6 +194,9 @@ const createOrder = (order, callback) => {
         order.stylist_id || null,
         order.order_number,
         order.order_type,
+        order.source || null,
+        order.customer_phone || null,
+        order.cust_name || null,
         order.order_status,
         order.subtotal,
         order.discount || 0,
@@ -1682,6 +1688,44 @@ const getTodaysOrderCount = (restaurantId, callback) => {
 
 };
 
+// Live suggestions while the cashier types a phone number: past phone-order
+// customers whose number STARTS WITH what has been typed so far (>= 3 digits).
+// Matched on digits only. One row per number, newest first, with its known name.
+const suggestCustomersByPhone = (restaurantId, prefixDigits, callback) => {
+    db.query(
+        `SELECT customer_phone, MAX(cust_name) AS cust_name, MAX(created_at) AS last_at
+         FROM orders
+         WHERE restaurant_id = ?
+           AND customer_phone IS NOT NULL AND customer_phone <> ''
+           AND REPLACE(REPLACE(REPLACE(customer_phone, ' ', ''), '+', ''), '-', '') LIKE ?
+         GROUP BY customer_phone
+         ORDER BY last_at DESC
+         LIMIT 8`,
+        [restaurantId, prefixDigits + "%"],
+        (err, rows) => (err ? callback(err) : callback(null, rows || []))
+    );
+};
+
+// Returning phone-order customer: the most recent name saved against this phone
+// number at this restaurant. Phone is matched on digits only (the stored value
+// may carry spaces / + / -). Returns the row, or null when the number is new.
+const findCustomerByPhone = (restaurantId, phoneDigits, callback) => {
+    db.query(
+        `SELECT customer_phone, cust_name
+         FROM orders
+         WHERE restaurant_id = ?
+           AND cust_name IS NOT NULL AND cust_name <> ''
+           AND REPLACE(REPLACE(REPLACE(customer_phone, ' ', ''), '+', ''), '-', '') = ?
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [restaurantId, phoneDigits],
+        (err, rows) => {
+            if (err) return callback(err);
+            callback(null, rows && rows[0] ? rows[0] : null);
+        }
+    );
+};
+
 module.exports = {
     getAllOrders,
     getOrderById,
@@ -1701,6 +1745,8 @@ module.exports = {
     deleteOrderItems,
     cancelOrder,
     getTodaysOrderCount,
+    findCustomerByPhone,
+    suggestCustomersByPhone,
     getTableActiveItems,
     settleTable,
     setOrderCharges,

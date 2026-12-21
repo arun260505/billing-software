@@ -13,6 +13,14 @@ export const getRunningOrders = () =>
 export const getTodaysOrderCount = () =>
   api.get("/orders/today-count");
 
+// Returning phone-order customer: last name saved for this phone number.
+export const getCustomerByPhone = (phone) =>
+  api.get("/orders/customer-by-phone", { params: { phone } });
+
+// Live suggestions while typing a phone number (>= 3 digits).
+export const suggestCustomersByPhone = (phone) =>
+  api.get("/orders/customer-suggest", { params: { phone } });
+
 export const getOrderDetails = (id) =>
   api.get(`/orders/${id}/items`);
 

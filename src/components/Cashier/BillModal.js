@@ -5,6 +5,10 @@ import { printBillNow } from "../../utils/printDispatch";
 import { optionalChargesFor, preselectedCashierChargesFor, resolveCharges, money } from "../../utils/rates";
 import useEscapeClose from "../../hooks/useEscapeClose";
 
+// The fixed name for the manual phone-order delivery charge. Reports key off this
+// exact name to total delivery charges on their own, so do not change it lightly.
+const DELIVERY_CHARGE_NAME = "Delivery Charge";
+
 // `onPrinted` (optional) fires with the order as it was printed, right after the
 // customer bill goes to the printer. Option 3 of the printer setup uses it to
 // send the kitchen copy out of the same printer straight after the bill.
@@ -30,6 +34,8 @@ function BillModal({ order, restaurant, format, charges = [], onClose, onSuccess
     const [splitMode, setSplitMode] = useState(false);
     const [splitAmounts, setSplitAmounts] = useState({ Cash: "", Card: "", UPI: "", Wallet: "" });
     const [loading, setLoading] = useState(false);
+    // Phone-order delivery charge the cashier types in on this confirmation page.
+    const [deliveryCharge, setDeliveryCharge] = useState("");
 
     const orderType = order.isCounter ? "Takeaway" : "Dine-In";
     const pickableCharges = optionalChargesFor(charges, orderType);
@@ -67,7 +73,16 @@ function BillModal({ order, restaurant, format, charges = [], onClose, onSuccess
     const pickedLines = resolveCharges(selectedCharges, order.taxable ?? order.subtotal);
     const chargesTotal = money(pickedLines.reduce((s, c) => s + c.amount, 0));
 
-    const grandTotal = money(order.total + chargesTotal);
+    // Phone order only: a DELIVERY CHARGE the cashier types here. Kept as its own
+    // named charge line ("Delivery Charge") so reports can total it separately from
+    // every other charge. Never shown or added for any other order type.
+    const isPhoneOrder = order.source === "Phone";
+    const deliveryAmt = isPhoneOrder ? Math.max(0, money(Number(deliveryCharge) || 0)) : 0;
+    const deliveryLine = deliveryAmt > 0
+        ? { charge_name: DELIVERY_CHARGE_NAME, charge_type: "Fixed", charge_role: "Charge", amount: deliveryAmt }
+        : null;
+
+    const grandTotal = money(order.total + chargesTotal + deliveryAmt);
     const PAY_METHODS = ["Cash", "Card", "UPI", "Wallet"];
 
     const parsedSplits = () =>
@@ -120,8 +135,8 @@ function BillModal({ order, restaurant, format, charges = [], onClose, onSuccess
             // BEFORE taking payment, so a removable parcel fee or an opt-in charge
             // is actually stored and counted — not merely added to the amount
             // collected. Only needed when this bill has such charges to manage.
-            if (pickableCharges.length > 0 && orderId) {
-                await setOrderCharges(orderId, selectedCharges);
+            if ((pickableCharges.length > 0 || deliveryLine) && orderId) {
+                await setOrderCharges(orderId, [...selectedCharges, ...(deliveryLine ? [deliveryLine] : [])]);
             }
 
             if (splitMode) {
@@ -157,7 +172,7 @@ function BillModal({ order, restaurant, format, charges = [], onClose, onSuccess
                 // Standing charges plus the ones just picked. Overwriting with
                 // the picked ones alone dropped a restaurant's automatic packing
                 // fee off the printed bill while still charging for it.
-                charges: [...autoChargeLines, ...pickedLines],
+                charges: [...autoChargeLines, ...pickedLines, ...(deliveryLine ? [deliveryLine] : [])],
                 grand_total: money(grandTotal)
             };
 
@@ -263,6 +278,26 @@ function BillModal({ order, restaurant, format, charges = [], onClose, onSuccess
                             ))}
                             <div className="bill-row bill-charges-total"><span>Total Charges</span><span>₹{chargesTotal.toFixed(2)}</span></div>
                         </>
+                    )}
+
+                    {/* Phone order: manual delivery charge, typed here on confirmation. */}
+                    {isPhoneOrder && (
+                        <div className="bill-delivery-section">
+                            <label className="bill-delivery-label" htmlFor="bill-delivery">🛵 Delivery Charge (₹)</label>
+                            <input
+                                id="bill-delivery"
+                                type="text"
+                                inputMode="decimal"
+                                className="bill-delivery-input"
+                                placeholder="0"
+                                value={deliveryCharge}
+                                onChange={(e) => setDeliveryCharge(e.target.value.replace(/[^\d.]/g, "").slice(0, 8))}
+                                disabled={loading}
+                            />
+                        </div>
+                    )}
+                    {deliveryAmt > 0 && (
+                        <div className="bill-row bill-charge-row"><span>Delivery Charge</span><span>₹{deliveryAmt.toFixed(2)}</span></div>
                     )}
 
                     <div className="bill-total-row">

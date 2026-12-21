@@ -334,6 +334,29 @@
 .cashier-app .pos-tchip.billonly { border-color: #cbd5e1; background: #f8fafc; }
 .cashier-app .pos-tchip.billonly .pos-tchip-state { color: #475569; }
 
+/* Swiggy / Zomato inline picker — shown when the "Online" chip is active. */
+.cashier-app .pos-online-pick { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; border: 2px dashed #fb923c; border-radius: 12px; background: #fff7ed; }
+.cashier-app .pos-online-opt { border: 1.5px solid #fdba74; border-radius: 9px; background: #fff; color: #9a3412; font-weight: 800; font-size: 12px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
+.cashier-app .pos-online-opt:hover { background: #ffedd5; }
+.cashier-app .pos-online-opt.sel { border-color: #ea580c; background: #ea580c; color: #fff; }
+
+/* Phone order — required customer-number field under the bill header. */
+.cashier-app .pos-phone-field { display: flex; flex-direction: column; gap: 5px; padding: 10px 14px; background: #eff6ff; border-bottom: 1px solid #dbeafe; }
+.cashier-app .pos-phone-field label { font-size: 12px; font-weight: 800; color: #1e3a8a; }
+.cashier-app .pos-phone-req { color: #dc2626; }
+.cashier-app .pos-phone-opt { color: #64748b; font-weight: 600; }
+.cashier-app .pos-phone-field label:not(:first-child) { margin-top: 2px; }
+/* Returning-customer suggestions dropdown under the phone box. */
+.cashier-app .pos-phone-wrap { position: relative; }
+.cashier-app .pos-phone-suggest { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 40; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; box-shadow: 0 10px 26px rgba(15,23,42,.18); overflow: hidden; max-height: 230px; overflow-y: auto; }
+.cashier-app .pos-phone-suggest-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; border: none; background: #fff; border-bottom: 1px solid #f1f5f9; padding: 9px 12px; cursor: pointer; }
+.cashier-app .pos-phone-suggest-item:last-child { border-bottom: none; }
+.cashier-app .pos-phone-suggest-item:hover { background: #eff6ff; }
+.cashier-app .pos-ps-num { font-weight: 800; font-size: 14px; color: #0f172a; letter-spacing: .5px; }
+.cashier-app .pos-ps-name { font-size: 13px; font-weight: 700; color: #2563eb; }
+.cashier-app .pos-phone-field input { width: 100%; box-sizing: border-box; border: 1.5px solid #93c5fd; border-radius: 9px; padding: 9px 12px; font-size: 15px; font-weight: 700; letter-spacing: .5px; color: #0f172a; }
+.cashier-app .pos-phone-field input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+
 /* Held (parked) order chip — amber, with a small ✕ to discard — and the Hold button. */
 .cashier-app .pos-tchip.hold { border-color: #f59e0b; background: #fff7ed; }
 .cashier-app .pos-tchip.hold .pos-tchip-name,
@@ -757,6 +780,11 @@
 /* ── Charges chips (BillModal) ──────────────────────────────────────── */
 .cashier-app .bill-charges-section { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e2e8f0; }
 .cashier-app .bill-charges-label { font-size: 12px; font-weight: 700; color: #64748b; margin-bottom: 8px; }
+/* Phone-order delivery charge, typed on the confirmation modal. */
+.cashier-app .bill-delivery-section { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 2px; padding: 10px 12px; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; }
+.cashier-app .bill-delivery-label { font-size: 13px; font-weight: 800; color: #9a3412; }
+.cashier-app .bill-delivery-input { width: 120px; text-align: right; border: 1.5px solid #fdba74; border-radius: 9px; padding: 8px 12px; font-size: 15px; font-weight: 800; color: #0f172a; }
+.cashier-app .bill-delivery-input:focus { outline: none; border-color: #ea580c; box-shadow: 0 0 0 3px rgba(234,88,12,.15); }
 .cashier-app .bill-charges-grid { display: flex; flex-wrap: wrap; gap: 8px; }
 .cashier-app .bill-charge-chip {
     display: flex; flex-direction: column; align-items: center; gap: 2px;

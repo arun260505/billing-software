@@ -117,14 +117,24 @@ const preselectsCashier = (c) =>
 const preselectsWaiter = (c) =>
     isPreselectedCharge(c) && Boolean(Number(c.preselect_waiter));
 
+// A parcel / packing fee belongs on a TAKEAWAY, not on a dine-in meal. On a table
+// (Dine-In) order it still SHOWS as a chip, but it never starts ticked — the
+// cashier adds it only if part of the order is actually parcelled. Applies to
+// every restaurant.
+const isParcelLikeCharge = (c) => /parcel|packing/i.test(String(c.charge_name || ""));
+const skipOnDineIn = (c, orderType) =>
+    String(orderType) === "Dine-In" && isParcelLikeCharge(c);
+
 /** Removable extras that start TICKED on the cashier bill. */
 export function preselectedCashierChargesFor(charges, orderType) {
-    return applicableCharges(charges, orderType).filter(preselectsCashier);
+    return applicableCharges(charges, orderType)
+        .filter((c) => preselectsCashier(c) && !skipOnDineIn(c, orderType));
 }
 
 /** Removable extras that start TICKED on the waiter app. */
 export function preselectedWaiterChargesFor(charges, orderType) {
-    return applicableCharges(charges, orderType).filter(preselectsWaiter);
+    return applicableCharges(charges, orderType)
+        .filter((c) => preselectsWaiter(c) && !skipOnDineIn(c, orderType));
 }
 
 /**

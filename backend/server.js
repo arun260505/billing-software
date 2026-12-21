@@ -490,6 +490,86 @@ db.query(
     }
 );
 
+// orders.source — the order CHANNEL for billing-only / multi-channel shops:
+// Counter / Phone / Swiggy / Zomato / Takeaway (NULL = not tagged, i.e. the
+// existing Counter/Dine-In behaviour). Purely a label for the bill + reports;
+// no existing logic depends on it, so older shops are unaffected.
+db.query(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND COLUMN_NAME = 'source'`,
+    (err, rows) => {
+        if (err) { console.error("orders.source check error:", err.message); return; }
+        if (rows && rows.length) { console.log("Orders source column ready."); return; }
+        db.query(
+            `ALTER TABLE orders ADD COLUMN source VARCHAR(20) NULL AFTER order_type`,
+            (alterErr) => {
+                if (alterErr) console.error("orders.source migration error:", alterErr.message);
+                else console.log("Orders source column added.");
+            }
+        );
+    }
+);
+
+// orders.customer_phone — the customer's phone number typed for a PHONE order
+// (printed in bold on the bill). NULL for every other order type, so existing
+// shops and all other channels are unaffected.
+db.query(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND COLUMN_NAME = 'customer_phone'`,
+    (err, rows) => {
+        if (err) { console.error("orders.customer_phone check error:", err.message); return; }
+        if (rows && rows.length) { console.log("Orders customer_phone column ready."); return; }
+        db.query(
+            `ALTER TABLE orders ADD COLUMN customer_phone VARCHAR(20) NULL AFTER source`,
+            (alterErr) => {
+                if (alterErr) console.error("orders.customer_phone migration error:", alterErr.message);
+                else console.log("Orders customer_phone column added.");
+            }
+        );
+    }
+);
+
+// orders.cust_name — the customer's NAME typed for a PHONE order (optional). Kept
+// as a plain field on the order (not the salon `customers` table, which demands a
+// 10-digit mobile + a mandatory name). NULL for every other order type. Named
+// cust_name, not customer_name, to avoid clashing with the c.customer_name the
+// order list queries already select from the customers join.
+db.query(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND COLUMN_NAME = 'cust_name'`,
+    (err, rows) => {
+        if (err) { console.error("orders.cust_name check error:", err.message); return; }
+        if (rows && rows.length) { console.log("Orders cust_name column ready."); return; }
+        db.query(
+            `ALTER TABLE orders ADD COLUMN cust_name VARCHAR(150) NULL AFTER customer_phone`,
+            (alterErr) => {
+                if (alterErr) console.error("orders.cust_name migration error:", alterErr.message);
+                else console.log("Orders cust_name column added.");
+            }
+        );
+    }
+);
+
+// printer_settings.order_channels — CSV of the OPTIONAL order channels an admin
+// turned on for the shop (takeaway,phone,swiggy,zomato). Counter + Table are
+// always available and are NOT stored here. NULL/empty = none of the optional
+// channels (exactly today's screen), so existing shops are unaffected.
+db.query(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'printer_settings' AND COLUMN_NAME = 'order_channels'`,
+    (err, rows) => {
+        if (err) { console.error("printer_settings.order_channels check error:", err.message); return; }
+        if (rows && rows.length) { console.log("printer_settings order_channels column ready."); return; }
+        db.query(
+            `ALTER TABLE printer_settings ADD COLUMN order_channels VARCHAR(100) NULL AFTER printer_mode`,
+            (alterErr) => {
+                if (alterErr) console.error("printer_settings.order_channels migration error:", alterErr.message);
+                else console.log("printer_settings order_channels column added.");
+            }
+        );
+    }
+);
+
 // order_items.no_discount — a salon line the desk chose to KEEP at full price
 // while discounting the rest of the bill ("Selected services" discount mode).
 // The bill's discount is worked out on the included lines only; this one stays

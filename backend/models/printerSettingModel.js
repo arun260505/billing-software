@@ -11,13 +11,34 @@ const db = require("../config/db");
 |                   prints the customer bill followed by the kitchen bill; a table
 |                   order prints the bill only (the kitchen is told by hand).
 */
-const PRINTER_MODES = ["cashier_kds", "dual_printer", "single_printer"];
+const PRINTER_MODES = ["cashier_kds", "dual_printer", "single_printer", "no_kitchen"];
 
 // Existing restaurants keep behaving exactly as they do today.
 const DEFAULT_PRINTER_MODE = "dual_printer";
 
+// The OPTIONAL order channels an admin can switch on per shop. Counter and Table
+// are always available and are deliberately NOT in this list. Empty = today's
+// screen (Counter + Table only), so existing shops are untouched.
+const OPTIONAL_CHANNELS = ["takeaway", "phone", "swiggy", "zomato"];
+
+// Normalise whatever the admin saved (array or CSV string) to a clean CSV of the
+// allowed optional channels, order preserved, duplicates/garbage dropped.
+const cleanChannels = (value) => {
+    if (value === undefined || value === null) return "";
+    const raw = Array.isArray(value) ? value : String(value).split(",");
+    const seen = new Set();
+    const out = [];
+    raw.forEach((v) => {
+        const k = String(v || "").trim().toLowerCase();
+        if (OPTIONAL_CHANNELS.includes(k) && !seen.has(k)) { seen.add(k); out.push(k); }
+    });
+    return out.join(",");
+};
+
 const DEFAULT_PRINTER_SETTING = {
     printer_mode: DEFAULT_PRINTER_MODE,
+    // Optional channels enabled for this shop (CSV). Empty = Counter + Table only.
+    order_channels: "",
     // The devices the till prints to, recorded on the cashier's Printer page.
     // Which of them is actually used depends on the mode above.
     cashier_printer: null,
@@ -59,17 +80,19 @@ const getPrinterSetting = (restaurantId, callback) => {
 
 const savePrinterSetting = (restaurantId, data, callback) => {
     const sql = `
-        INSERT INTO printer_settings (restaurant_id, printer_mode, waiter_can_print_bill)
-        VALUES (?, ?, ?)
+        INSERT INTO printer_settings (restaurant_id, printer_mode, waiter_can_print_bill, order_channels)
+        VALUES (?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
             printer_mode = VALUES(printer_mode),
-            waiter_can_print_bill = VALUES(waiter_can_print_bill)
+            waiter_can_print_bill = VALUES(waiter_can_print_bill),
+            order_channels = VALUES(order_channels)
     `;
 
     const mode = isValidMode(data.printer_mode) ? data.printer_mode : DEFAULT_PRINTER_MODE;
     const waiterCanBill = (data.waiter_can_print_bill === true || Number(data.waiter_can_print_bill) === 1) ? 1 : 0;
+    const channels = cleanChannels(data.order_channels);
 
-    db.query(sql, [restaurantId, mode, waiterCanBill], callback);
+    db.query(sql, [restaurantId, mode, waiterCanBill, channels], callback);
 };
 
 /**
@@ -101,6 +124,8 @@ const savePrinterDevices = (restaurantId, data, callback) => {
 module.exports = {
     PRINTER_MODES,
     DEFAULT_PRINTER_MODE,
+    OPTIONAL_CHANNELS,
+    cleanChannels,
     DEFAULT_PRINTER_SETTING,
     MAX_PRINTER_NAME,
     isValidMode,

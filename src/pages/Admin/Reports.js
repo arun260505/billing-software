@@ -1156,6 +1156,7 @@ function buildWorkbook(d) {
             ["Discounts", d.kpis.discounts],
             ["Tax", d.kpis.tax],
             ["Additional Charges Collected", d.kpis.charges_collected],
+            ["Delivery Charges (phone)", d.kpis.delivery_charges],
             [`Cancelled ${bills}`, d.kpis.cancelled_orders]
         ]
     });
@@ -1768,6 +1769,18 @@ function Reports({
                                 value={inr(data.kpis.charges_collected)}
                                 foot="Collected with payments"
                             />
+                            {/* Delivery charges (phone orders) — shown only when the
+                                shop actually collected some, so other shops' reports
+                                are unchanged. Counted within Additional Charges above. */}
+                            {Number(data.kpis.delivery_orders) > 0 && (
+                                <KpiCard
+                                    icon={<FaPlusCircle />}
+                                    accent="#F97316"
+                                    label="Delivery Charges"
+                                    value={inr(data.kpis.delivery_charges)}
+                                    foot={`${data.kpis.delivery_orders} phone order${Number(data.kpis.delivery_orders) === 1 ? "" : "s"}`}
+                                />
+                            )}
                         </div>
 
                         {/* tabs */}

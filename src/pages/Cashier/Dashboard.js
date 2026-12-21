@@ -3,7 +3,7 @@ import authService from "../../services/authService";
 import { getTables, updateTableStatus } from "../../services/tableService";
 import "../../styles/pages/Cashier/Dashboard.css";
 import { getCategories, getItemsByCategory, getAllItems } from "../../services/menuService";
-import { createOrder, getRunningOrders, getOrderDetails, getTableItems, settleTable, markItemServed, cancelItem, setItemQuantity, addBillItem, updateOrder, cancelOrder, getTodaysOrderCount, getBill, addItemToOrder, rebillOrder, getTodaysBills } from "../../services/orderService";
+import { createOrder, getRunningOrders, getOrderDetails, getTableItems, settleTable, markItemServed, cancelItem, setItemQuantity, addBillItem, updateOrder, cancelOrder, getTodaysOrderCount, getBill, addItemToOrder, rebillOrder, getTodaysBills, suggestCustomersByPhone } from "../../services/orderService";
 import RunningOrders from "../../components/Waiter/RunningOrders";
 import CategoryTabs from "../../components/Waiter/CategoryTabs";
 import MenuCard from "../../components/Waiter/MenuCard";
@@ -44,8 +44,10 @@ import {
     DEFAULT_PRINTER_MODE,
     normalizePrinterMode,
     shouldPrintKotOnSend,
-    shouldPrintKotWithBill
+    shouldPrintKotWithBill,
+    isNoKitchenMode
 } from "../../utils/printerMode";
+import { parseChannels, CHANNEL_BY_KEY } from "../../utils/orderChannels";
 import usePersistentCart from "../../hooks/usePersistentCart";
 
 function Dashboard() {
@@ -58,6 +60,22 @@ function Dashboard() {
     // A fresh counter sale starts in the till's default mode (Printer page →
     // "Default counter mode"); the cashier can still switch per bill.
     const [billOnly, setBillOnly] = useState(isBillOnlyDefault());
+    // Optional order channels enabled for this shop (Take Away / Phone / Swiggy /
+    // Zomato), and the one currently picked for a counter-style order (null =
+    // plain Counter). Empty list = Counter + Table only, i.e. the old screen.
+    const [orderChannels, setOrderChannels] = useState([]);
+    const [channel, setChannel] = useState(null);
+    // True while the "Online" group is selected on the cashier screen. Swiggy/Zomato
+    // open UNSELECTED — the cashier must pick one before billing (forced choice).
+    const [onlineOpen, setOnlineOpen] = useState(false);
+    // Customer phone for a PHONE order (required; printed bold on the bill) and an
+    // optional customer name below it. A returning number auto-fills the name.
+    const [customerPhone, setCustomerPhone] = useState("");
+    const [customerName, setCustomerName] = useState("");
+    const nameTouchedRef = useRef(false);   // the cashier typed a name — don't overwrite
+    // Live matches for returning customers while the number is being typed.
+    const [phoneSuggest, setPhoneSuggest] = useState([]);
+    const [phoneFocused, setPhoneFocused] = useState(false);
     const [categories, setCategories] = useState([]);
     const [menuItems, setMenuItems] = useState([]);
     const [allItems, setAllItems] = useState([]);    // whole menu (search across categories)
@@ -202,6 +220,7 @@ function Dashboard() {
             const res = await printerSettingService.getPrinterSetting();
             if (res.data?.success) {
                 setPrinterMode(normalizePrinterMode(res.data?.data?.setting?.printer_mode));
+                setOrderChannels(parseChannels(res.data?.data?.setting?.order_channels));
             }
         } catch (e) {
             // Fall back to the default setup rather than blocking the till.
@@ -288,6 +307,37 @@ function Dashboard() {
         return () => clearInterval(t);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedTable]);
+
+    // Returning customers: from the 3rd digit on, fetch past phone-order customers
+    // whose number STARTS WITH what's typed and show them as a dropdown, so the
+    // cashier can pick one before finishing the number. If what's typed exactly
+    // matches a saved number, its name also auto-fills (unless one was typed).
+    useEffect(() => {
+        if (channel !== "phone") { setPhoneSuggest([]); return; }
+        const digits = customerPhone.replace(/\D/g, "");
+        if (digits.length < 3) { setPhoneSuggest([]); return; }
+        let live = true;
+        const t = setTimeout(async () => {
+            try {
+                const res = await suggestCustomersByPhone(digits);
+                const rows = res?.data?.data || [];
+                if (!live) return;
+                setPhoneSuggest(rows);
+                const exact = rows.find((r) => String(r.customer_phone).replace(/\D/g, "") === digits);
+                if (exact && exact.cust_name && !nameTouchedRef.current) setCustomerName(exact.cust_name);
+            } catch { if (live) setPhoneSuggest([]); }
+        }, 300);
+        return () => { live = false; clearTimeout(t); };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [customerPhone, channel]);
+
+    // Pick a suggested returning customer — fills both number and name.
+    const pickPhoneSuggestion = (row) => {
+        setCustomerPhone(String(row.customer_phone || ""));
+        if (row.cust_name) { setCustomerName(row.cust_name); nameTouchedRef.current = true; }
+        setPhoneSuggest([]);
+        setPhoneFocused(false);
+    };
 
     // When searching, look across the WHOLE menu; otherwise the selected category.
     const term = searchTerm.trim().toLowerCase();
@@ -430,6 +480,9 @@ function Dashboard() {
         if (blockIfParcelLocked()) return;
         setSelectedTable(table);
         setBillOnly(false);   // a table order always goes to the kitchen
+        setChannel(null);     // a table is dine-in, not a counter channel
+        setOnlineOpen(false);
+        setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
         await loadCategories();
         // Fresh cart for new items (each send = a new kitchen ticket).
         setCart([]);
@@ -589,6 +642,9 @@ function Dashboard() {
             return;
         }
         setSelectedTable(null);
+        setChannel(null);
+        setOnlineOpen(false);
+        setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
         setBillOnly(Boolean(held.billOnly));
         setEditingOrder(null);
         setCart((held.cart || []).map((c) => ({ ...c })));
@@ -608,6 +664,9 @@ function Dashboard() {
         }
         setSelectedTable(null);
         setBillOnly(false);
+        setChannel(null);
+        setOnlineOpen(false);
+        setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
         setCart([]);
         setEditingOrder(null);
         await loadTables();
@@ -622,11 +681,66 @@ function Dashboard() {
             if (!ok) return;
         }
         setSelectedTable(null);
+        setChannel(null);
+        setOnlineOpen(false);
+        setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
         setBillOnly(true);
         setCart([]);
         setEditingOrder(null);
         await loadTables();
     };
+
+    // An optional channel (Take Away / Phone / Swiggy / Zomato): a counter-style
+    // order with no table, tagged with its source. Behaves like Counter billing.
+    const handleChannel = async (key) => {
+        if (blockIfParcelLocked()) return;
+        if (cart.length > 0) {
+            const ok = window.confirm("You have an unfinished order. Discard it?");
+            if (!ok) return;
+        }
+        setSelectedTable(null);
+        setBillOnly(false);
+        setOnlineOpen(false);
+        setChannel(key);
+        setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;   // fresh boxes for a Phone order
+        setCart([]);
+        setEditingOrder(null);
+        await loadTables();
+    };
+
+    // Swiggy + Zomato are shown as one "Online" chip. Tapping it enters online mode
+    // with NOTHING selected — the cashier must then pick Swiggy or Zomato from the
+    // inline picker before billing (forced choice). Switching between them later
+    // keeps the cart (same order, different source).
+    const handleOnlineGroup = async (onlineList) => {
+        if (onlineOpen) return;                       // already in online mode
+        if (!onlineList || onlineList.length === 0) return;
+        if (cart.length > 0) {
+            const ok = window.confirm("You have an unfinished order. Discard it?");
+            if (!ok) return;
+        }
+        setSelectedTable(null);
+        setBillOnly(false);
+        setChannel(null);                             // force a pick
+        setOnlineOpen(true);
+        setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
+        setCart([]);
+        setEditingOrder(null);
+        await loadTables();
+    };
+    const pickOnline = (key) => { setChannel(key); setOnlineOpen(true); };
+
+    // The channel tag ("source") and order_type for whatever is selected right now.
+    // A table is dine-in (or a parcel table → Takeaway); a picked channel uses its
+    // own source/order_type; plain counter / bill-only is just "Counter".
+    const currentSource = () =>
+        selectedTable ? (selectedTable.isParcel ? "Takeaway" : "Dine-In")
+            : channel ? CHANNEL_BY_KEY[channel].source
+                : "Counter";
+    const currentChannelOrderType = () =>
+        selectedTable ? (selectedTable.isParcel ? "Takeaway" : "Dine-In")
+            : channel ? CHANNEL_BY_KEY[channel].order_type
+                : "Takeaway";
 
     const placeOrder = async () => {
         if (orderBusy) return;
@@ -642,6 +756,7 @@ function Dashboard() {
             waiter_id: 1,
             table_id: selectedTable?.id || null,
             order_type: selectedTable?.isParcel ? "Takeaway" : "Dine-In",
+            source: currentSource(),
             items: mergeCartItems(cart),
         };
         // Was this table's order already sent to the kitchen (the waiter placed it
@@ -679,7 +794,7 @@ function Dashboard() {
                     setSelectedTable({ ...selectedTable, status: "OCCUPIED" });
                     await loadTables();
                 }
-                alert(selectedTable?.isParcel ? "Parcel Order Sent To Kitchen" : "Order Sent To Kitchen");
+                alert(noKitchen ? "Order Saved" : (selectedTable?.isParcel ? "Parcel Order Sent To Kitchen" : "Order Sent To Kitchen"));
                 if (selectedTable?.isParcel) {
                     setEditingOrder({ id: res.data.data.order_id, order_number: res.data.data.order_number });
                 }
@@ -755,6 +870,13 @@ function Dashboard() {
     const handleProceedToBilling = async () => {
         if (orderBusy) return;
         if (cart.length === 0) { alert("Please add items."); return; }
+        // Online group selected but no platform chosen — force the pick.
+        if (onlineOpen && !channel) { alert("Please choose Swiggy or Zomato first."); return; }
+        // Phone order: the customer number is required (printed on the bill).
+        if (channel === "phone" && customerPhone.replace(/\D/g, "").length < 7) {
+            alert("Please enter the customer's phone number for a Phone order.");
+            return;
+        }
 
         let orderId = editingOrder?.id;
         // Only ever the number the backend assigned. There is no local counter
@@ -779,6 +901,7 @@ function Dashboard() {
                 waiter_id: 1,
                 table_id: selectedTable?.id || null,
                 order_type: "Dine-In",
+                source: currentSource(),
                 items: mergeCartItems(cart),
             };
             try {
@@ -821,14 +944,25 @@ function Dashboard() {
             // "Bill Only" counter sale — saved on the order so the Bills list and
             // reports can show "Bill Only" instead of "Counter".
             no_kitchen: billOnly ? 1 : 0,
+            // Channel tag (Counter / Phone / Swiggy / Zomato / Takeaway) + its type.
+            source: currentSource(),
+            order_type: currentChannelOrderType(),
+            // Phone order only: the customer's number (bold) + optional name.
+            customer_phone: channel === "phone" ? customerPhone.trim() : null,
+            cust_name: channel === "phone" ? customerName.trim() : null,
             items: mergeCartItems(cart)
         } : null;
 
         setBillData({
             order_id: deferCreate ? undefined : orderId,
             order_number: deferCreate ? undefined : assignedOrderNumber,
-            tableName: selectedTable ? (selectedTable.isParcel ? "PARCEL" : `Table ${selectedTable.table_number}`) : (billOnly ? "Counter (Bill only)" : "Counter"),
+            tableName: selectedTable ? (selectedTable.isParcel ? "PARCEL" : `Table ${selectedTable.table_number}`) : (channel ? CHANNEL_BY_KEY[channel].label : billOnly ? "Counter (Bill only)" : "Counter"),
             isCounter: isTakeaway,
+            // Channel tag for the bill + reports (Counter / Phone / Swiggy / Zomato).
+            source: currentSource(),
+            // Phone order only: the customer's number (bold) + optional name.
+            customer_phone: channel === "phone" ? customerPhone.trim() : undefined,
+            customer_name: channel === "phone" ? customerName.trim() : undefined,
             // Bill-only: never print a kitchen ticket for this sale.
             noKitchen: billOnly,
             table_number: selectedTable?.table_number,
@@ -862,7 +996,10 @@ function Dashboard() {
         const res = await createOrder({
             waiter_id: 1,
             table_id: p.table_id || null,
-            order_type: "Takeaway",
+            order_type: p.order_type || "Takeaway",
+            source: p.source || "Counter",
+            customer_phone: p.customer_phone || null,
+            cust_name: p.cust_name || null,
             no_kitchen: p.no_kitchen || 0,
             items: p.items,
         });
@@ -920,6 +1057,9 @@ function Dashboard() {
         counterPayloadRef.current = null;
         setCart([]);
         setSelectedTable(null);
+        setChannel(null);
+        setOnlineOpen(false);
+        setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
         setBillOnly(isBillOnlyDefault());   // back to this till's default mode
         setEditingOrder(null);
         alert("Bill Generated Successfully");
@@ -1303,6 +1443,13 @@ function Dashboard() {
     };
 
     // ── UI computed values ──────────────────────────────────────────
+    // Billing-only shop: no "Send to Kitchen" step; a table order is just Saved.
+    const noKitchen = isNoKitchenMode(printerMode);
+    // Swiggy/Zomato collapse into one "Online" chip; everything else is its own chip.
+    const onlineChannels = orderChannels.filter((c) => c.group === "online");
+    const singleChannels = orderChannels.filter((c) => c.group !== "online");
+    const onlineActive = onlineOpen;                 // online group selected on screen
+    const onlinePicked = onlineOpen && Boolean(channel);  // a platform has been chosen
     const availableCount = tables.filter((t) => t.status === "FREE").length;
     // grandTotal already includes tax and service (see cartTotals above).
     const displayTotal   = grandTotal;
@@ -1405,14 +1552,55 @@ function Dashboard() {
                 <div className="pos-tables">
                     {/* Counter first, then a "Bill only" walk-in that never goes to
                         the kitchen, then the tables. */}
-                    <button className={`pos-tchip counter${!selectedTable && !billOnly ? " sel" : ""}`} onClick={handleChangeTable} title="Walk-in order (sends to kitchen)">
+                    <button className={`pos-tchip counter${!selectedTable && !billOnly && !channel && !onlineOpen ? " sel" : ""}`} onClick={handleChangeTable} title={noKitchen ? "Walk-in / counter order" : "Walk-in order (sends to kitchen)"}>
                         <span className="pos-tchip-name">🧾</span>
                         <span className="pos-tchip-state">Counter</span>
                     </button>
+                    {/* In a no-kitchen shop every order is bill-only, so this extra
+                        chip is redundant — Counter already means "no kitchen". */}
+                    {!noKitchen && (
                     <button className={`pos-tchip billonly${!selectedTable && billOnly ? " sel" : ""}`} onClick={handleBillOnly} title="Bill a ready item — does NOT send to the kitchen">
                         <span className="pos-tchip-name">💵</span>
                         <span className="pos-tchip-state">Bill Only</span>
                     </button>
+                    )}
+                    {/* Optional order channels the shop turned on. Phone / Take Away
+                        are their own chip; Swiggy + Zomato share one "Online" chip
+                        with an inline picker. None enabled → nothing extra shows. */}
+                    {singleChannels.map((c) => (
+                        <button
+                            key={c.key}
+                            className={`pos-tchip channel ch-${c.key}${!selectedTable && channel === c.key ? " sel" : ""}`}
+                            onClick={() => handleChannel(c.key)}
+                            title={`${c.label} order`}
+                        >
+                            <span className="pos-tchip-name">{c.icon}</span>
+                            <span className="pos-tchip-state">{c.label}</span>
+                        </button>
+                    ))}
+                    {onlineChannels.length > 0 && (
+                        <button
+                            className={`pos-tchip channel ch-online${!selectedTable && onlineActive ? " sel" : ""}`}
+                            onClick={() => handleOnlineGroup(onlineChannels)}
+                            title="Online delivery — Swiggy / Zomato"
+                        >
+                            <span className="pos-tchip-name">🛵</span>
+                            <span className="pos-tchip-state">{onlinePicked ? CHANNEL_BY_KEY[channel].label : "Online"}</span>
+                        </button>
+                    )}
+                    {onlineActive && onlineChannels.length > 1 && (
+                        <div className="pos-online-pick">
+                            {onlineChannels.map((c) => (
+                                <button
+                                    key={c.key}
+                                    className={`pos-online-opt${channel === c.key ? " sel" : ""}`}
+                                    onClick={() => pickOnline(c.key)}
+                                >
+                                    {c.icon} {c.label}
+                                </button>
+                            ))}
+                        </div>
+                    )}
                     {/* Parked (held) counter/bill-only orders — tap to resume, ✕ to discard. */}
                     {heldOrders.map((h, i) => (
                         <button key={h.id} className="pos-tchip hold" onClick={() => resumeHeldOrder(h)} title="Resume this held order">
@@ -1490,7 +1678,7 @@ function Dashboard() {
                     <div className="pos-bill-head">
                         <div className="pos-bill-headtext">
                             <span className="pos-bill-title">
-                                {selectedTable ? `Table ${selectedTable.table_number}` : billOnly ? "💵 Bill Only (no kitchen)" : "🧾 Counter Order"}
+                                {selectedTable ? `Table ${selectedTable.table_number}` : channel ? `${CHANNEL_BY_KEY[channel].icon} ${CHANNEL_BY_KEY[channel].label} Order` : onlineOpen ? "🛵 Online — pick Swiggy / Zomato" : billOnly ? "💵 Bill Only (no kitchen)" : "🧾 Counter Order"}
                             </span>
                             <span className="pos-bill-sub">{editingOrder ? editingOrder.order_number : (selectedTable ? "New order" : "Walk-in — no table")}</span>
                         </div>
@@ -1504,6 +1692,51 @@ function Dashboard() {
                             {cart.length > 0 && <button className="pos-bill-clear" onClick={clearCart} title="Clear new items">✕</button>}
                         </div>
                     </div>
+
+                    {/* Phone order: customer number (required; prints bold) + an
+                        optional name below it. A returning number auto-fills the name. */}
+                    {channel === "phone" && (
+                        <div className="pos-phone-field">
+                            <label htmlFor="pos-cust-phone">📞 Customer phone <span className="pos-phone-req">*</span></label>
+                            <div className="pos-phone-wrap">
+                            <input
+                                id="pos-cust-phone"
+                                type="tel"
+                                inputMode="numeric"
+                                autoComplete="off"
+                                placeholder="Enter mobile number"
+                                value={customerPhone}
+                                onChange={(e) => setCustomerPhone(e.target.value.replace(/[^\d +\-]/g, "").slice(0, 20))}
+                                onFocus={() => setPhoneFocused(true)}
+                                onBlur={() => setTimeout(() => setPhoneFocused(false), 180)}
+                            />
+                            {phoneFocused && phoneSuggest.length > 0 && (
+                                <div className="pos-phone-suggest">
+                                    {phoneSuggest.map((r) => (
+                                        <button
+                                            type="button"
+                                            key={r.customer_phone}
+                                            className="pos-phone-suggest-item"
+                                            onMouseDown={(e) => { e.preventDefault(); pickPhoneSuggestion(r); }}
+                                        >
+                                            <span className="pos-ps-num">{r.customer_phone}</span>
+                                            {r.cust_name && <span className="pos-ps-name">{r.cust_name}</span>}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                            </div>
+                            <label htmlFor="pos-cust-name">Customer name <span className="pos-phone-opt">(optional)</span></label>
+                            <input
+                                id="pos-cust-name"
+                                type="text"
+                                autoComplete="off"
+                                placeholder="Name (fills in for repeat numbers)"
+                                value={customerName}
+                                onChange={(e) => { nameTouchedRef.current = true; setCustomerName(e.target.value.slice(0, 150)); }}
+                            />
+                        </div>
+                    )}
 
                     <div className="pos-bill-scroll">
                         {/* Current unpaid order for the table */}
@@ -1554,11 +1787,11 @@ function Dashboard() {
                         <div className="pos-bill-actions">
                             {selectedTable && (
                                 <button className="pos-send" onClick={placeOrder} disabled={cart.length === 0 || orderBusy}>
-                                    {orderBusy ? "Sending..." : editingOrder ? "Update Order" : "Send to Kitchen"}
+                                    {orderBusy ? (noKitchen ? "Saving..." : "Sending...") : editingOrder ? "Update Order" : (noKitchen ? "Save" : "Send to Kitchen")}
                                 </button>
                             )}
                             <button className="pos-pay" onClick={handleProceedToBilling} disabled={cart.length === 0 || orderBusy}>
-                                {orderBusy ? "Processing..." : selectedTable ? "Proceed to Billing →" : billOnly ? "Bill (No Kitchen) →" : "Send & Bill →"}
+                                {orderBusy ? "Processing..." : selectedTable ? "Proceed to Billing →" : billOnly ? "Bill (No Kitchen) →" : noKitchen ? "Bill →" : "Send & Bill →"}
                             </button>
                         </div>
                         {selectedTable && (editingOrder || activeTableOrder) && <button className="pos-cancel" onClick={handleCancelOrder}>✕ Cancel Order</button>}

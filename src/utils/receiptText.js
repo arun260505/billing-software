@@ -210,6 +210,12 @@ export function buildBillText({ order = {}, restaurant = {}, format = {} }) {
     // columns (see the emphasis note above). Every other shop keeps it inline.
     const bigBillNo = cfg.show_order_number && orderNumber && wantsBigBillNo(restaurant);
 
+    // A POS channel tag (Phone / Swiggy / Zomato / Take Away) replaces the plain
+    // dine-in/takeaway label on the bill. Counter and Dine-In are deliberately
+    // left to the existing logic, so no existing shop's bill changes.
+    const CHANNEL_TYPE = { Phone: "Phone Order", Swiggy: "Swiggy", Zomato: "Zomato", Takeaway: "Take Away" };
+    const channelType = CHANNEL_TYPE[order.source] || "";
+
     // Tasty Travel nudges the right-hand column a little further right than usual.
     const leftW = Math.ceil(W * (bigBillNo ? 0.58 : 0.52));
 
@@ -221,33 +227,38 @@ export function buildBillText({ order = {}, restaurant = {}, format = {} }) {
 
     const metaRows = [];
     if (bigBillNo) {
-        // FIXED meta layout for Tasty Travel / InWallz — the Cashier and the big
-        // Bill No keep a constant position no matter who took the order:
-        //   Date            | Time
-        //   Type: Dine-In N | Waiter: <name>   (Waiter slot EMPTY when none)
-        //   Cashier: <name> | Bill No: <BIG>
-        // When a cashier bills directly (no waiter), only the Waiter slot goes
-        // blank — the Cashier line and the big Bill No do NOT shift up, so the
-        // counter always finds the Bill No in the same place.
+        // Meta layout for Tasty Travel / InWallz with the big Bill No:
+        //   WITH a waiter:          WITHOUT a waiter (phone / counter):
+        //     Date   | Time           Date   | Time
+        //     Type   | Waiter         Type   | Bill No: <BIG>   (moved up)
+        //     Cashier| Bill No:<BIG>  Cashier
+        // When nobody waited the order, the big Bill No rises into the empty
+        // Waiter slot and the Cashier drops to its own line — no blank gap.
         const waiter = (cfg.show_waiter_name && (order.waiter_name || order.waiter))
             ? `Waiter: ${order.waiter_name || order.waiter}` : "";
         // cashier_label: a salon's front desk prints as "Receptionist".
         const cashier = (cfg.show_cashier_name && (order.cashier_name || order.cashier))
             ? `${order.cashier_label || "Cashier"}: ${order.cashier_name || order.cashier}` : "";
-        const typeLabel = isParcel ? "Type: Take Away" : `Type: Dine-In ${seatValue}`;
+        const typeLabel = channelType ? `Type: ${channelType}` : (isParcel ? "Type: Take Away" : `Type: Dine-In ${seatValue}`);
+        const billNo = "Bill No: " + bold(big2(orderNumber));
+        const typeCell = cfg.show_table_name ? typeLabel : "";
 
         if (cfg.show_date || cfg.show_time) {
             metaRows.push((cell(cfg.show_date ? `Date: ${dateStr}` : "", leftW) + (cfg.show_time ? `Time: ${timeStr}` : "")).trimEnd());
         }
-        if (cfg.show_table_name || waiter) {
-            metaRows.push((cell(cfg.show_table_name ? typeLabel : "", leftW) + waiter).trimEnd());
+        if (waiter) {
+            // Waiter present — keep the fixed positions (Bill No beside Cashier).
+            metaRows.push((cell(typeCell, leftW) + waiter).trimEnd());
+            metaRows.push(cell(cashier, leftW) + billNo);
+        } else {
+            // No waiter — Bill No moves up beside the Type line; Cashier below it.
+            metaRows.push((cell(typeCell, leftW) + billNo).trimEnd());
+            if (cashier) metaRows.push(cashier);
         }
-        // Cashier on the LEFT of its own line, the big Bill No on the RIGHT.
-        metaRows.push(cell(cashier, leftW) + "Bill No: " + bold(big2(orderNumber)));
     } else {
         const metaBits = [];
         if (cfg.show_date) metaBits.push(`Date: ${dateStr}`);
-        if (cfg.show_table_name) metaBits.push(isParcel ? "Take Away" : `Dine In: ${seatValue}`);
+        if (cfg.show_table_name) metaBits.push(channelType || (isParcel ? "Take Away" : `Dine In: ${seatValue}`));
         if (cfg.show_time) metaBits.push(`Time: ${timeStr}`);
         if (cfg.show_waiter_name && (order.waiter_name || order.waiter)) metaBits.push(`Waiter: ${order.waiter_name || order.waiter}`);
         // cashier_label: a salon's front desk prints as "Receptionist".
@@ -259,6 +270,16 @@ export function buildBillText({ order = {}, restaurant = {}, format = {} }) {
         }
     }
     metaRows.forEach((r) => out.push(r));
+
+    // Phone order: the customer's number (BOLD) and, below it, their name if one
+    // was given (name is optional). Only for Phone orders.
+    const custPhone = String(order.customer_phone || "").trim();
+    if (order.source === "Phone" && custPhone) {
+        // Centered on the roll so the counter reads it at a glance.
+        out.push(bold(center(`Phone No: ${custPhone}`, W)));
+        const custName = String(order.customer_name || "").trim();
+        if (custName) out.push(center(`Name: ${custName}`, W));
+    }
 
     out.push(repeat("-", W));
 

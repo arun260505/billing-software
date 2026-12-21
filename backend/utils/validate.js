@@ -1,6 +1,6 @@
 const db = require("../config/db");
 
-const KITCHEN_MODES = ["printer", "display", "both", "cashier_kds", "dual_printer", "single_printer"];
+const KITCHEN_MODES = ["printer", "display", "both", "cashier_kds", "dual_printer", "single_printer", "no_kitchen"];
 const CONNECTION_TYPES = ["USB", "Network", "Bluetooth"];
 
 const validateRestaurant = (data) => {

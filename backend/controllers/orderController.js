@@ -273,6 +273,39 @@ exports.getTodaysOrderCount = (req, res) => {
 
 };
 
+// GET /api/orders/customer-by-phone?phone=98xxxxxxxx
+// Returning phone-order customer: the most recent name saved for this phone at
+// this restaurant, so the cashier's name box can auto-fill. Returns null name
+// when the number is new.
+exports.getCustomerByPhone = (req, res) => {
+    const phone = String(req.query.phone || "").replace(/\D/g, "");
+    if (phone.length < 7) return success(res, "Phone too short.", { customer_phone: null, cust_name: null });
+
+    orderModel.findCustomerByPhone(req.user.restaurant_id, phone, (err, row) => {
+        if (err) return error(res, err.message, 500);
+        return success(res, "Customer lookup done.", {
+            customer_phone: row ? row.customer_phone : null,
+            cust_name: row ? row.cust_name : null
+        });
+    });
+};
+
+// GET /api/orders/customer-suggest?phone=979
+// Live suggestions as the cashier types a phone number (>= 3 digits): past
+// phone-order customers whose number starts with it. Empty list otherwise.
+exports.suggestCustomersByPhone = (req, res) => {
+    const prefix = String(req.query.phone || "").replace(/\D/g, "");
+    if (prefix.length < 3) return success(res, "Need at least 3 digits.", []);
+
+    orderModel.suggestCustomersByPhone(req.user.restaurant_id, prefix, (err, rows) => {
+        if (err) return error(res, err.message, 500);
+        return success(res, "Suggestions.", (rows || []).map((r) => ({
+            customer_phone: r.customer_phone,
+            cust_name: r.cust_name || ""
+        })));
+    });
+};
+
 // PUT /api/orders/:id/serve — waiter marks an order Served (off the kitchen board)
 exports.markServed = (req, res) => {
 
