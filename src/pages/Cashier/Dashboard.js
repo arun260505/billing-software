@@ -79,6 +79,15 @@ function Dashboard() {
     const [customerAddress, setCustomerAddress] = useState("");
     const [customerLocality, setCustomerLocality] = useState("");
     const addrTouchedRef = useRef(false);   // the cashier edited address/locality — don't overwrite
+    // The delivery customer panel (phone/name/address/locality) is COLLAPSED by
+    // default so it never covers the cart — a Hold-style button toggles it open.
+    // It also springs open if the cashier tries to bill a Delivery order with no
+    // number (the number is still required).
+    const [custPanelOpen, setCustPanelOpen] = useState(false);
+    // Horizontal scroll controls for the table strip: ◀ ▶ buttons appear only
+    // when the row of chips (channels + up to 15 tables + holds) overflows.
+    const tablesRef = useRef(null);
+    const [tableArrows, setTableArrows] = useState({ left: false, right: false });
     // Live matches for returning customers while the number is being typed.
     const [phoneSuggest, setPhoneSuggest] = useState([]);
     const [phoneFocused, setPhoneFocused] = useState(false);
@@ -321,6 +330,21 @@ function Dashboard() {
         restaurantInfo?.restaurant_name || currentUser?.restaurant_name || ""
     );
     const askDelivery = isAnandhi;   // capture + print address/locality for these shops
+    // Anandhi labels its order types Pickup / Delivery (delivery-first restaurant),
+    // matching its bill. The stored source stays Counter / Phone; only the on-screen
+    // wording changes, and only for this shop. Every other shop is unchanged.
+    const counterLabel = isAnandhi ? "Pickup" : "Counter";
+    const channelLabel = (key) =>
+        (isAnandhi && key === "phone") ? "Delivery" : (CHANNEL_BY_KEY[key]?.label || "");
+    // Anandhi carries the cart (and any typed customer details) across order-type
+    // switches — Pickup <-> Delivery <-> Online — with NO discard prompt, so a
+    // half-rung order isn't lost just by changing the type. Other shops confirm
+    // and clear as before.
+    const okToSwitchOrderType = () => {
+        if (isAnandhi) return true;
+        if (cart.length === 0) return true;
+        return window.confirm("You have an unfinished order. Discard it?");
+    };
 
     // Returning customers: from the 3rd digit on, fetch past phone-order customers
     // whose number STARTS WITH what's typed and show them as a dropdown, so the
@@ -360,6 +384,28 @@ function Dashboard() {
         setPhoneSuggest([]);
         setPhoneFocused(false);
     };
+
+    // ── Table strip scroll (◀ ▶) ──────────────────────────────────────────
+    // Show the little arrows only when the strip overflows, and enable each one
+    // only while there's more to see that way.
+    const updateTableArrows = () => {
+        const el = tablesRef.current;
+        if (!el) return;
+        const left = el.scrollLeft > 4;
+        const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+        setTableArrows((p) => (p.left === left && p.right === right ? p : { left, right }));
+    };
+    const scrollTables = (dir) => {
+        const el = tablesRef.current;
+        if (el) el.scrollBy({ left: dir * Math.max(200, el.clientWidth * 0.7), behavior: "smooth" });
+    };
+    useEffect(() => { updateTableArrows(); });   // re-measure after any render that changes the strip
+    useEffect(() => {
+        const onResize = () => updateTableArrows();
+        window.addEventListener("resize", onResize);
+        return () => window.removeEventListener("resize", onResize);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     // When searching, look across the WHOLE menu; otherwise the selected category.
     const term = searchTerm.trim().toLowerCase();
@@ -682,17 +728,16 @@ function Dashboard() {
 
     const handleChangeTable = async () => {
         if (blockIfParcelLocked()) return;
-        if (cart.length > 0) {
-            const ok = window.confirm("You have an unfinished order. Discard it?");
-            if (!ok) return;
-        }
+        if (!okToSwitchOrderType()) return;
         setSelectedTable(null);
         setBillOnly(false);
         setChannel(null);
         setOnlineOpen(false);
-        setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
-        setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
-        setCart([]);
+        if (!isAnandhi) {
+            setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
+            setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
+            setCart([]);   // Anandhi keeps the cart + details across a type switch
+        }
         setEditingOrder(null);
         await loadTables();
     };
@@ -701,17 +746,16 @@ function Dashboard() {
     // Same as Counter, but flags the bill so no kitchen ticket is printed.
     const handleBillOnly = async () => {
         if (blockIfParcelLocked()) return;
-        if (cart.length > 0) {
-            const ok = window.confirm("You have an unfinished order. Discard it?");
-            if (!ok) return;
-        }
+        if (!okToSwitchOrderType()) return;
         setSelectedTable(null);
         setChannel(null);
         setOnlineOpen(false);
-        setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
-        setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
         setBillOnly(true);
-        setCart([]);
+        if (!isAnandhi) {
+            setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
+            setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
+            setCart([]);
+        }
         setEditingOrder(null);
         await loadTables();
     };
@@ -720,17 +764,16 @@ function Dashboard() {
     // order with no table, tagged with its source. Behaves like Counter billing.
     const handleChannel = async (key) => {
         if (blockIfParcelLocked()) return;
-        if (cart.length > 0) {
-            const ok = window.confirm("You have an unfinished order. Discard it?");
-            if (!ok) return;
-        }
+        if (!okToSwitchOrderType()) return;
         setSelectedTable(null);
         setBillOnly(false);
         setOnlineOpen(false);
         setChannel(key);
-        setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;   // fresh boxes for a Phone order
-        setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
-        setCart([]);
+        if (!isAnandhi) {
+            setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;   // fresh boxes for a Phone order
+            setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
+            setCart([]);
+        }
         setEditingOrder(null);
         await loadTables();
     };
@@ -742,17 +785,16 @@ function Dashboard() {
     const handleOnlineGroup = async (onlineList) => {
         if (onlineOpen) return;                       // already in online mode
         if (!onlineList || onlineList.length === 0) return;
-        if (cart.length > 0) {
-            const ok = window.confirm("You have an unfinished order. Discard it?");
-            if (!ok) return;
-        }
+        if (!okToSwitchOrderType()) return;
         setSelectedTable(null);
         setBillOnly(false);
         setChannel(null);                             // force a pick
         setOnlineOpen(true);
-        setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
-        setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
-        setCart([]);
+        if (!isAnandhi) {
+            setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
+            setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
+            setCart([]);
+        }
         setEditingOrder(null);
         await loadTables();
     };
@@ -902,6 +944,7 @@ function Dashboard() {
         if (onlineOpen && !channel) { alert("Please choose Swiggy or Zomato first."); return; }
         // Phone order: the customer number is required (printed on the bill).
         if (channel === "phone" && customerPhone.replace(/\D/g, "").length < 7) {
+            setCustPanelOpen(true);   // spring the (collapsed) panel open so they can type it
             alert("Please enter the customer's phone number for a Phone order.");
             return;
         }
@@ -987,7 +1030,7 @@ function Dashboard() {
         setBillData({
             order_id: deferCreate ? undefined : orderId,
             order_number: deferCreate ? undefined : assignedOrderNumber,
-            tableName: selectedTable ? (selectedTable.isParcel ? "PARCEL" : `Table ${selectedTable.table_number}`) : (channel ? CHANNEL_BY_KEY[channel].label : billOnly ? "Counter (Bill only)" : "Counter"),
+            tableName: selectedTable ? (selectedTable.isParcel ? "PARCEL" : `Table ${selectedTable.table_number}`) : (channel ? channelLabel(channel) : billOnly ? `${counterLabel} (Bill only)` : counterLabel),
             isCounter: isTakeaway,
             // Channel tag for the bill + reports (Counter / Phone / Swiggy / Zomato).
             source: currentSource(),
@@ -1097,9 +1140,12 @@ function Dashboard() {
         setOnlineOpen(false);
         setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
         setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
+        setCustPanelOpen(false);            // next order starts with the panel collapsed
         setBillOnly(isBillOnlyDefault());   // back to this till's default mode
         setEditingOrder(null);
-        alert("Bill Generated Successfully");
+        // Anandhi: skip the blocking "Bill Generated" OK-popup after every bill —
+        // the bill prints and the screen resets, which is feedback enough.
+        if (!isAnandhi) alert("Bill Generated Successfully");
         updateDateTime();
         loadTables();
         loadRunningOrders();
@@ -1427,7 +1473,8 @@ function Dashboard() {
                 restaurant: restaurantInfo || {},
                 format: billFormat || {}
             });
-            alert(`Table ${table.table_number} billed (${methodLabel}) & settled — now Available.`);
+            // Anandhi: skip the OK-popup after settling a table bill too.
+            if (!isAnandhi) alert(`Table ${table.table_number} billed (${methodLabel}) & settled — now Available.`);
             setShowTableBill(false);
             setTableBillTarget(null);
             setTableBillItems([]);
@@ -1593,12 +1640,15 @@ function Dashboard() {
             {/* ══ TABLE BAR ══ */}
             <div className="pos-tablebar">
                 <span className="pos-tablebar-label">Tables</span>
-                <div className="pos-tables">
+                {(tableArrows.left || tableArrows.right) && (
+                    <button className="pos-tables-arrow" onClick={() => scrollTables(-1)} disabled={!tableArrows.left} aria-label="Scroll tables left">‹</button>
+                )}
+                <div className="pos-tables" ref={tablesRef} onScroll={updateTableArrows}>
                     {/* Counter first, then a "Bill only" walk-in that never goes to
                         the kitchen, then the tables. */}
                     <button className={`pos-tchip counter${!selectedTable && !billOnly && !channel && !onlineOpen ? " sel" : ""}`} onClick={handleChangeTable} title={noKitchen ? "Walk-in / counter order" : "Walk-in order (sends to kitchen)"}>
                         <span className="pos-tchip-name">🧾</span>
-                        <span className="pos-tchip-state">Counter</span>
+                        <span className="pos-tchip-state">{counterLabel}</span>
                     </button>
                     {/* In a no-kitchen shop every order is bill-only, so this extra
                         chip is redundant — Counter already means "no kitchen". */}
@@ -1616,10 +1666,10 @@ function Dashboard() {
                             key={c.key}
                             className={`pos-tchip channel ch-${c.key}${!selectedTable && channel === c.key ? " sel" : ""}`}
                             onClick={() => handleChannel(c.key)}
-                            title={`${c.label} order`}
+                            title={`${channelLabel(c.key)} order`}
                         >
                             <span className="pos-tchip-name">{c.icon}</span>
-                            <span className="pos-tchip-state">{c.label}</span>
+                            <span className="pos-tchip-state">{channelLabel(c.key)}</span>
                         </button>
                     ))}
                     {onlineChannels.length > 0 && (
@@ -1673,6 +1723,9 @@ function Dashboard() {
                         );
                     })}
                 </div>
+                {(tableArrows.left || tableArrows.right) && (
+                    <button className="pos-tables-arrow" onClick={() => scrollTables(1)} disabled={!tableArrows.right} aria-label="Scroll tables right">›</button>
+                )}
             </div>
 
             {/* ══ BILLS TO PRINT (waiter requests) ══ */}
@@ -1722,7 +1775,7 @@ function Dashboard() {
                     <div className="pos-bill-head">
                         <div className="pos-bill-headtext">
                             <span className="pos-bill-title">
-                                {selectedTable ? `Table ${selectedTable.table_number}` : channel ? `${CHANNEL_BY_KEY[channel].icon} ${CHANNEL_BY_KEY[channel].label} Order` : onlineOpen ? "🛵 Online — pick Swiggy / Zomato" : billOnly ? "💵 Bill Only (no kitchen)" : "🧾 Counter Order"}
+                                {selectedTable ? `Table ${selectedTable.table_number}` : channel ? `${CHANNEL_BY_KEY[channel].icon} ${channelLabel(channel)} Order` : onlineOpen ? "🛵 Online — pick Swiggy / Zomato" : billOnly ? "💵 Bill Only (no kitchen)" : `🧾 ${counterLabel} Order`}
                             </span>
                             <span className="pos-bill-sub">{editingOrder ? editingOrder.order_number : (selectedTable ? "New order" : "Walk-in — no table")}</span>
                         </div>
@@ -1737,10 +1790,28 @@ function Dashboard() {
                         </div>
                     </div>
 
-                    {/* Phone order: customer number (required; prints bold) + an
-                        optional name below it. A returning number auto-fills the name. */}
+                    <div className="pos-bill-scroll">
+                    {/* Phone order (collapsible) lives INSIDE the scroll, so however
+                        tall it gets the totals + Proceed button below stay docked. */}
                     {channel === "phone" && (
-                        <div className="pos-phone-field">
+                        <div className="pos-custblock">
+                            {/* Anandhi: a collapsed-by-default toggle so the fields don't
+                                cover the cart. Other shops keep the fields always open. */}
+                            {isAnandhi && (
+                            <button
+                                type="button"
+                                className={`pos-cust-toggle${custPanelOpen ? " open" : ""}`}
+                                onClick={() => setCustPanelOpen((o) => !o)}
+                                title="Show / hide customer details"
+                            >
+                                <span className="pos-cust-toggle-txt">
+                                    {customerPhone ? `📞 ${customerPhone}${customerName ? " · " + customerName : ""}` : "📞 Add customer details"}
+                                </span>
+                                <span className="pos-cust-toggle-ico">{custPanelOpen ? "▲" : "▼"}</span>
+                            </button>
+                            )}
+                            {(custPanelOpen || !isAnandhi) && (
+                            <div className="pos-phone-field">
                             <label htmlFor="pos-cust-phone">📞 Customer phone <span className="pos-phone-req">*</span></label>
                             <div className="pos-phone-wrap">
                             <input
@@ -1804,10 +1875,11 @@ function Dashboard() {
                                     />
                                 </>
                             )}
+                            </div>
+                            )}
                         </div>
                     )}
 
-                    <div className="pos-bill-scroll">
                         {/* Current unpaid order for the table */}
                         {previousItems.length > 0 && (
                             <div className="pos-prev">

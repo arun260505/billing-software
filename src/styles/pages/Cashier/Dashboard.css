@@ -73,9 +73,13 @@
     padding: 10px 16px; flex: 0 0 auto;
 }
 .cashier-app .pos-tablebar-label { font-size: 13px; font-weight: 700; color: #64748b; flex: 0 0 auto; }
-.cashier-app .pos-tables { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 2px; }
+.cashier-app .pos-tables { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 2px; flex: 1 1 auto; min-width: 0; scroll-behavior: smooth; }
 .cashier-app .pos-tables::-webkit-scrollbar { height: 6px; }
 .cashier-app .pos-tables::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+/* Little ◀ ▶ arrows — appear only when the strip overflows; subtle, not loud. */
+.cashier-app .pos-tables-arrow { flex: 0 0 auto; width: 26px; height: 42px; padding: 0; border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 8px; font-size: 18px; line-height: 1; color: #64748b; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.cashier-app .pos-tables-arrow:disabled { opacity: 0.25; cursor: default; }
+.cashier-app .pos-tables-arrow:not(:disabled):hover { background: #eef2f7; color: #334155; }
 
 .cashier-app .pos-tchip {
     position: relative; flex: 0 0 auto; min-width: 84px;
@@ -219,20 +223,17 @@
 .cashier-app .out-of-stock-card { opacity: .55; }
 .cashier-app .out-of-stock-card .menu-price { color: #94a3b8; }
 
-/* Anandhi Bhavan — bigger menu tiles + text. Gated by the .big-menu root class
-   set in Dashboard.js only when the shop is Anandhi. These selectors carry two
-   classes on the root element, so they out-rank the single-class responsive
-   breakpoints further down and the tiles stay large even on a scaled screen. */
-.cashier-app.big-menu .pos-menu-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; }
-.cashier-app.big-menu .menu-card { min-height: 150px; padding: 18px; }
-.cashier-app.big-menu .menu-name { font-size: 20px; line-height: 1.3; margin-bottom: 6px; }
-.cashier-app.big-menu .menu-desc { font-size: 14px; }
-.cashier-app.big-menu .menu-price { font-size: 22px; }
-.cashier-app.big-menu .veg-dot { width: 20px; height: 20px; margin-bottom: 12px; }
-.cashier-app.big-menu .mc-add { width: 42px; height: 42px; flex-basis: 42px; font-size: 26px; }
-.cashier-app.big-menu .mc-qty-badge { min-width: 42px; height: 42px; font-size: 17px; }
-.cashier-app.big-menu .mc-step { width: 32px; height: 32px; font-size: 20px; }
-.cashier-app.big-menu .mc-qty { font-size: 17px; }
+/* Anandhi Bhavan — the MENU tiles stay the normal size; instead the RIGHT-side
+   cart (the items the cashier just added) is enlarged so the running order is
+   easy to read at the counter. Gated by the .big-menu root class set in
+   Dashboard.js only for this shop, so no other shop is affected. */
+.cashier-app.big-menu .cir-name { font-size: 18px; line-height: 1.3; }
+.cashier-app.big-menu .cir-price { font-size: 15px; }
+.cashier-app.big-menu .cir-price strong { font-size: 16px; }
+.cashier-app.big-menu .cir-qty { font-size: 18px; min-width: 24px; }
+.cashier-app.big-menu .cir-btn { width: 34px; height: 34px; font-size: 20px; }
+.cashier-app.big-menu .cir-remove { font-size: 18px; }
+.cashier-app.big-menu .cir-note { font-size: 13px; }
 
 /* Per-service stylist picker under each cart line (salon). Defaults to the
    bill's stylist; change it when a different person did that service. */
@@ -374,6 +375,16 @@
 /* Delivery address box (optional) — same look as the inputs, taller + wrapping. */
 .cashier-app .pos-phone-field .pos-addr-input { width: 100%; box-sizing: border-box; border: 1.5px solid #93c5fd; border-radius: 9px; padding: 9px 12px; font-size: 14px; font-weight: 600; color: #0f172a; font-family: inherit; resize: vertical; min-height: 44px; line-height: 1.35; }
 .cashier-app .pos-phone-field .pos-addr-input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+/* Collapsible delivery-customer panel: a Hold-style button that folds the phone /
+   name / address fields away so they never cover the cart. Closed by default. */
+.cashier-app .pos-cust-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 14px; background: #eff6ff; border: none; border-bottom: 1px solid #dbeafe; cursor: pointer; font-size: 14px; font-weight: 800; color: #1e3a8a; }
+.cashier-app .pos-cust-toggle.open { background: #dbeafe; }
+.cashier-app .pos-cust-toggle-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cashier-app .pos-cust-toggle-ico { font-size: 11px; color: #2563eb; flex: 0 0 auto; }
+.cashier-app .pos-custblock .pos-phone-field { border-bottom: 1px solid #dbeafe; }
+/* The panel lives inside the scroll now — pull it flush to the scroll's edges so
+   it still reads as a bar across the top, with a gap before the cart below. */
+.cashier-app .pos-bill-scroll .pos-custblock { margin: -14px -16px 12px; border-bottom: 1px solid #dbeafe; }
 
 /* Held (parked) order chip — amber, with a small ✕ to discard — and the Hold button. */
 .cashier-app .pos-tchip.hold { border-color: #f59e0b; background: #fff7ed; }

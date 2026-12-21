@@ -220,6 +220,11 @@ export function buildBillText({ order = {}, restaurant = {}, format = {} }) {
     // dine-in/takeaway label on the bill. Counter and Dine-In are deliberately
     // left to the existing logic, so no existing shop's bill changes.
     const CHANNEL_TYPE = { Phone: "Phone Order", Swiggy: "Swiggy", Zomato: "Zomato", Takeaway: "Take Away" };
+    // Anandhi is a delivery-first restaurant and labels its channels Pickup /
+    // Delivery (matching the cashier screen). The stored `source` is unchanged
+    // (reports still key on Counter / Phone); only the printed label differs.
+    // Every other shop keeps Counter / Phone.
+    if (bigItems) { CHANNEL_TYPE.Phone = "Delivery"; CHANNEL_TYPE.Counter = "Pickup"; CHANNEL_TYPE.Takeaway = "Pickup"; }
     const channelType = CHANNEL_TYPE[order.source] || "";
 
     // Tasty Travel nudges the right-hand column a little further right than usual.
@@ -264,7 +269,11 @@ export function buildBillText({ order = {}, restaurant = {}, format = {} }) {
     } else {
         const metaBits = [];
         if (cfg.show_date) metaBits.push(`Date: ${dateStr}`);
-        if (cfg.show_table_name) metaBits.push(channelType || (isParcel ? "Take Away" : `Dine In: ${seatValue}`));
+        // Anandhi always prints a clearly LABELLED order type (Type: Pickup /
+        // Delivery / Dine-In), whatever the format's show_table_name flag is set
+        // to. Every other shop keeps the existing unlabelled behaviour.
+        if (bigItems) metaBits.push(`Type: ${channelType || (isParcel ? "Pickup" : "Dine-In")}`);
+        else if (cfg.show_table_name) metaBits.push(channelType || (isParcel ? "Take Away" : `Dine In: ${seatValue}`));
         if (cfg.show_time) metaBits.push(`Time: ${timeStr}`);
         if (cfg.show_waiter_name && (order.waiter_name || order.waiter)) metaBits.push(`Waiter: ${order.waiter_name || order.waiter}`);
         // cashier_label: a salon's front desk prints as "Receptionist".
@@ -285,12 +294,12 @@ export function buildBillText({ order = {}, restaurant = {}, format = {} }) {
         out.push(bold(center(`Phone No: ${custPhone}`, W)));
         const custName = String(order.customer_name || "").trim();
         if (custName) out.push(center(`Name: ${custName}`, W));
-        // Delivery address + locality (optional). Left-aligned and wrapped so a
-        // long address prints in full across as many lines as it needs.
+        // Delivery address + locality (optional). Centered (like the phone/name)
+        // and wrapped so a long address prints in full across as many lines as it needs.
         const custAddr = String(order.customer_address || "").trim();
-        if (custAddr) wrap(`Adr: ${custAddr}`, W).forEach((l) => out.push(l));
+        if (custAddr) wrap(`Adr: ${custAddr}`, W).forEach((l) => out.push(center(l, W)));
         const custLoc = String(order.customer_locality || "").trim();
-        if (custLoc) wrap(`Area: ${custLoc}`, W).forEach((l) => out.push(l));
+        if (custLoc) wrap(`Area: ${custLoc}`, W).forEach((l) => out.push(center(l, W)));
     }
 
     out.push(repeat("-", W));
