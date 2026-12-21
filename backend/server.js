@@ -452,43 +452,52 @@ db.query(`
     );
 });
 
+// Add a boot-migration column only if it is missing, retrying on a transient
+// lock/deadlock. Several of these column migrations fire at once on boot; on a
+// brand-new database that means concurrent ALTERs on related tables (orders and
+// its child order_items), which InnoDB can momentarily deadlock on metadata
+// locks ("Deadlock found when trying to get lock; try restarting transaction").
+// It also never uses a positional `AFTER` clause, so one migration can't race on
+// a column another migration has not added yet (column position is cosmetic; the
+// app and the sync engine read columns by name). Both failure modes were seen on
+// a fresh till: order_items.no_discount deadlocked, and orders.item_edited failed
+// with "Unknown column 'no_kitchen'" because it ran before no_kitchen was added.
+function addColumnIfMissing(table, column, definition, attempt = 1) {
+    db.query(
+        `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+        [table, column],
+        (err, rows) => {
+            if (err) { console.error(`${table}.${column} check error:`, err.message); return; }
+            if (rows && rows.length) { console.log(`${table}.${column} column ready.`); return; }
+            db.query(
+                `ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`,
+                (alterErr) => {
+                    if (!alterErr) { console.log(`${table}.${column} column added.`); return; }
+                    const transient =
+                        alterErr.errno === 1213 || alterErr.errno === 1205 ||
+                        alterErr.code === "ER_LOCK_DEADLOCK" || alterErr.code === "ER_LOCK_WAIT_TIMEOUT";
+                    if (transient && attempt <= 5) {
+                        console.warn(`${table}.${column} migration retry ${attempt} (lock): ${alterErr.message}`);
+                        setTimeout(() => addColumnIfMissing(table, column, definition, attempt + 1), attempt * 400);
+                    } else {
+                        console.error(`${table}.${column} migration error:`, alterErr.message);
+                    }
+                }
+            );
+        }
+    );
+}
+
 // orders.no_kitchen — marks a "Bill Only" counter sale (billed, NOT sent to the
 // kitchen). Lets the Bills list / reports show "Bill Only" instead of "Counter".
-db.query(
-    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND COLUMN_NAME = 'no_kitchen'`,
-    (err, rows) => {
-        if (err) { console.error("orders.no_kitchen check error:", err.message); return; }
-        if (rows && rows.length) { console.log("Orders no_kitchen column ready."); return; }
-        db.query(
-            `ALTER TABLE orders ADD COLUMN no_kitchen TINYINT(1) NOT NULL DEFAULT 0 AFTER order_type`,
-            (alterErr) => {
-                if (alterErr) console.error("orders.no_kitchen migration error:", alterErr.message);
-                else console.log("Orders no_kitchen column added.");
-            }
-        );
-    }
-);
+addColumnIfMissing("orders", "no_kitchen", "TINYINT(1) NOT NULL DEFAULT 0");
 
 // orders.item_edited — set only when a SETTLED bill's ITEMS were changed (qty /
 // add / remove, which moves the recomputed total off the charged amount). A
 // payment-method change or a plain reprint does NOT set it. Drives the "edited"
 // tag, and syncs on the order row so the cloud shows it too.
-db.query(
-    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND COLUMN_NAME = 'item_edited'`,
-    (err, rows) => {
-        if (err) { console.error("orders.item_edited check error:", err.message); return; }
-        if (rows && rows.length) { console.log("Orders item_edited column ready."); return; }
-        db.query(
-            `ALTER TABLE orders ADD COLUMN item_edited TINYINT(1) NOT NULL DEFAULT 0 AFTER no_kitchen`,
-            (alterErr) => {
-                if (alterErr) console.error("orders.item_edited migration error:", alterErr.message);
-                else console.log("Orders item_edited column added.");
-            }
-        );
-    }
-);
+addColumnIfMissing("orders", "item_edited", "TINYINT(1) NOT NULL DEFAULT 0");
 
 // orders.source — the order CHANNEL for billing-only / multi-channel shops:
 // Counter / Phone / Swiggy / Zomato / Takeaway (NULL = not tagged, i.e. the
@@ -575,21 +584,7 @@ db.query(
 // The bill's discount is worked out on the included lines only; this one stays
 // whole. 0 = discountable (default, and how every restaurant bill behaves).
 // Syncs on the order_items row so the cloud agrees.
-db.query(
-    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'order_items' AND COLUMN_NAME = 'no_discount'`,
-    (err, rows) => {
-        if (err) { console.error("order_items.no_discount check error:", err.message); return; }
-        if (rows && rows.length) { console.log("Order_items no_discount column ready."); return; }
-        db.query(
-            `ALTER TABLE order_items ADD COLUMN no_discount TINYINT(1) NOT NULL DEFAULT 0`,
-            (alterErr) => {
-                if (alterErr) console.error("order_items.no_discount migration error:", alterErr.message);
-                else console.log("Order_items no_discount column added.");
-            }
-        );
-    }
-);
+addColumnIfMissing("order_items", "no_discount", "TINYINT(1) NOT NULL DEFAULT 0");
 
 // settings.discount_per_item — the owner's choice of how a front-desk discount
 // is applied: 0 = whole bill (default), 1 = the desk picks which services the
