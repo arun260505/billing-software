@@ -520,7 +520,7 @@ db.query(
         if (err) { console.error("orders.customer_phone check error:", err.message); return; }
         if (rows && rows.length) { console.log("Orders customer_phone column ready."); return; }
         db.query(
-            `ALTER TABLE orders ADD COLUMN customer_phone VARCHAR(20) NULL AFTER source`,
+            `ALTER TABLE orders ADD COLUMN customer_phone VARCHAR(20) NULL`,
             (alterErr) => {
                 if (alterErr) console.error("orders.customer_phone migration error:", alterErr.message);
                 else console.log("Orders customer_phone column added.");
@@ -541,7 +541,7 @@ db.query(
         if (err) { console.error("orders.cust_name check error:", err.message); return; }
         if (rows && rows.length) { console.log("Orders cust_name column ready."); return; }
         db.query(
-            `ALTER TABLE orders ADD COLUMN cust_name VARCHAR(150) NULL AFTER customer_phone`,
+            `ALTER TABLE orders ADD COLUMN cust_name VARCHAR(150) NULL`,
             (alterErr) => {
                 if (alterErr) console.error("orders.cust_name migration error:", alterErr.message);
                 else console.log("Orders cust_name column added.");
