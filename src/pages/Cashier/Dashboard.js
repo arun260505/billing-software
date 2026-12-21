@@ -73,6 +73,12 @@ function Dashboard() {
     const [customerPhone, setCustomerPhone] = useState("");
     const [customerName, setCustomerName] = useState("");
     const nameTouchedRef = useRef(false);   // the cashier typed a name — don't overwrite
+    // Delivery ADDRESS + LOCALITY for a phone order (both optional). Shown only for
+    // shops that need delivery capture (Anandhi). Saved with the order, so a
+    // returning number auto-fills them, and printed on the bill.
+    const [customerAddress, setCustomerAddress] = useState("");
+    const [customerLocality, setCustomerLocality] = useState("");
+    const addrTouchedRef = useRef(false);   // the cashier edited address/locality — don't overwrite
     // Live matches for returning customers while the number is being typed.
     const [phoneSuggest, setPhoneSuggest] = useState([]);
     const [phoneFocused, setPhoneFocused] = useState(false);
@@ -308,6 +314,14 @@ function Dashboard() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedTable]);
 
+    // Shops that need DELIVERY capture (address + locality) on a phone order.
+    // Only these see the extra boxes and print the address on the bill; every
+    // other shop's phone order is unchanged.
+    const isAnandhi = /anandhi\s+bhavan/i.test(
+        restaurantInfo?.restaurant_name || currentUser?.restaurant_name || ""
+    );
+    const askDelivery = isAnandhi;   // capture + print address/locality for these shops
+
     // Returning customers: from the 3rd digit on, fetch past phone-order customers
     // whose number STARTS WITH what's typed and show them as a dropdown, so the
     // cashier can pick one before finishing the number. If what's typed exactly
@@ -325,6 +339,12 @@ function Dashboard() {
                 setPhoneSuggest(rows);
                 const exact = rows.find((r) => String(r.customer_phone).replace(/\D/g, "") === digits);
                 if (exact && exact.cust_name && !nameTouchedRef.current) setCustomerName(exact.cust_name);
+                // A returning delivery customer: pull their last address + locality
+                // too, so the cashier doesn't retype it (unless they've edited it).
+                if (exact && !addrTouchedRef.current) {
+                    if (exact.customer_address) setCustomerAddress(exact.customer_address);
+                    if (exact.customer_locality) setCustomerLocality(exact.customer_locality);
+                }
             } catch { if (live) setPhoneSuggest([]); }
         }, 300);
         return () => { live = false; clearTimeout(t); };
@@ -335,6 +355,8 @@ function Dashboard() {
     const pickPhoneSuggestion = (row) => {
         setCustomerPhone(String(row.customer_phone || ""));
         if (row.cust_name) { setCustomerName(row.cust_name); nameTouchedRef.current = true; }
+        if (row.customer_address) { setCustomerAddress(row.customer_address); addrTouchedRef.current = true; }
+        if (row.customer_locality) { setCustomerLocality(row.customer_locality); addrTouchedRef.current = true; }
         setPhoneSuggest([]);
         setPhoneFocused(false);
     };
@@ -483,6 +505,7 @@ function Dashboard() {
         setChannel(null);     // a table is dine-in, not a counter channel
         setOnlineOpen(false);
         setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
+        setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
         await loadCategories();
         // Fresh cart for new items (each send = a new kitchen ticket).
         setCart([]);
@@ -645,6 +668,7 @@ function Dashboard() {
         setChannel(null);
         setOnlineOpen(false);
         setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
+        setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
         setBillOnly(Boolean(held.billOnly));
         setEditingOrder(null);
         setCart((held.cart || []).map((c) => ({ ...c })));
@@ -667,6 +691,7 @@ function Dashboard() {
         setChannel(null);
         setOnlineOpen(false);
         setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
+        setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
         setCart([]);
         setEditingOrder(null);
         await loadTables();
@@ -684,6 +709,7 @@ function Dashboard() {
         setChannel(null);
         setOnlineOpen(false);
         setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
+        setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
         setBillOnly(true);
         setCart([]);
         setEditingOrder(null);
@@ -703,6 +729,7 @@ function Dashboard() {
         setOnlineOpen(false);
         setChannel(key);
         setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;   // fresh boxes for a Phone order
+        setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
         setCart([]);
         setEditingOrder(null);
         await loadTables();
@@ -724,6 +751,7 @@ function Dashboard() {
         setChannel(null);                             // force a pick
         setOnlineOpen(true);
         setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
+        setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
         setCart([]);
         setEditingOrder(null);
         await loadTables();
@@ -950,6 +978,9 @@ function Dashboard() {
             // Phone order only: the customer's number (bold) + optional name.
             customer_phone: channel === "phone" ? customerPhone.trim() : null,
             cust_name: channel === "phone" ? customerName.trim() : null,
+            // Delivery address + locality (optional, delivery-capture shops only).
+            customer_address: (channel === "phone" && askDelivery) ? customerAddress.trim() : null,
+            customer_locality: (channel === "phone" && askDelivery) ? customerLocality.trim() : null,
             items: mergeCartItems(cart)
         } : null;
 
@@ -963,6 +994,9 @@ function Dashboard() {
             // Phone order only: the customer's number (bold) + optional name.
             customer_phone: channel === "phone" ? customerPhone.trim() : undefined,
             customer_name: channel === "phone" ? customerName.trim() : undefined,
+            // Delivery address + locality, so the bill can print them (optional).
+            customer_address: (channel === "phone" && askDelivery) ? customerAddress.trim() : undefined,
+            customer_locality: (channel === "phone" && askDelivery) ? customerLocality.trim() : undefined,
             // Bill-only: never print a kitchen ticket for this sale.
             noKitchen: billOnly,
             table_number: selectedTable?.table_number,
@@ -1000,6 +1034,8 @@ function Dashboard() {
             source: p.source || "Counter",
             customer_phone: p.customer_phone || null,
             cust_name: p.cust_name || null,
+            customer_address: p.customer_address || null,
+            customer_locality: p.customer_locality || null,
             no_kitchen: p.no_kitchen || 0,
             items: p.items,
         });
@@ -1060,6 +1096,7 @@ function Dashboard() {
         setChannel(null);
         setOnlineOpen(false);
         setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
+        setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
         setBillOnly(isBillOnlyDefault());   // back to this till's default mode
         setEditingOrder(null);
         alert("Bill Generated Successfully");
@@ -1457,10 +1494,17 @@ function Dashboard() {
         .filter((t) => t.needs_bill)
         .sort((a, b) => new Date(a.updated_at) - new Date(b.updated_at));
 
+    // Anandhi Bhavan: bigger menu tiles + text (name-matched, robust to the
+    // one/two-A spelling). Adds a .big-menu root class the CSS keys off; no
+    // other shop is affected.
+    const bigMenu = /anandhi\s+bhavan/i.test(
+        restaurantInfo?.restaurant_name || currentUser?.restaurant_name || ""
+    );
+
     // ── Render (desktop POS) ────────────────────────────────────────
     return (
         <DayProvider>
-        <div className="cashier-app pos">
+        <div className={`cashier-app pos${bigMenu ? " big-menu" : ""}`}>
 
             {/* ══ LEFT SIDEBAR (drawer) ══ */}
             {sidebarOpen && <div className="pos-scrim" onClick={() => setSidebarOpen(false)} />}
@@ -1735,6 +1779,31 @@ function Dashboard() {
                                 value={customerName}
                                 onChange={(e) => { nameTouchedRef.current = true; setCustomerName(e.target.value.slice(0, 150)); }}
                             />
+                            {/* Delivery address + locality (optional). Shown only for
+                                shops that do deliveries; auto-fills for repeat numbers. */}
+                            {askDelivery && (
+                                <>
+                                    <label htmlFor="pos-cust-addr">Address <span className="pos-phone-opt">(optional)</span></label>
+                                    <textarea
+                                        id="pos-cust-addr"
+                                        className="pos-addr-input"
+                                        autoComplete="off"
+                                        rows={2}
+                                        placeholder="Door / street / landmark"
+                                        value={customerAddress}
+                                        onChange={(e) => { addrTouchedRef.current = true; setCustomerAddress(e.target.value.slice(0, 250)); }}
+                                    />
+                                    <label htmlFor="pos-cust-loc">Locality / Area <span className="pos-phone-opt">(optional)</span></label>
+                                    <input
+                                        id="pos-cust-loc"
+                                        type="text"
+                                        autoComplete="off"
+                                        placeholder="Area / locality"
+                                        value={customerLocality}
+                                        onChange={(e) => { addrTouchedRef.current = true; setCustomerLocality(e.target.value.slice(0, 120)); }}
+                                    />
+                                </>
+                            )}
                         </div>
                     )}
 

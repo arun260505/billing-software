@@ -559,6 +559,13 @@ db.query(
     }
 );
 
+// orders.customer_address / customer_locality — the delivery ADDRESS and LOCALITY
+// typed on a PHONE order (both optional). Saved so a returning number auto-fills
+// them, and printed on the bill. NULL for every other order type / shop, so
+// existing shops and channels are unaffected.
+addColumnIfMissing("orders", "customer_address", "VARCHAR(255) NULL");
+addColumnIfMissing("orders", "customer_locality", "VARCHAR(150) NULL");
+
 // printer_settings.order_channels — CSV of the OPTIONAL order channels an admin
 // turned on for the shop (takeaway,phone,swiggy,zomato). Counter + Table are
 // always available and are NOT stored here. NULL/empty = none of the optional

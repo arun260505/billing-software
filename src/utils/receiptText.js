@@ -176,12 +176,18 @@ export function buildBillText({ order = {}, restaurant = {}, format = {} }) {
     const paymentMethod = order.payment_method || order.paymentMethod || "Cash";
     const paymentList = Array.isArray(order.payments) && order.payments.length ? order.payments : null;
 
+    // Anandhi Bhavan: print the item lines BIGGER (double height) and add a
+    // little air under the shop name. Name-matched so it's robust to the
+    // one/two-A spelling and survives a till reinstall; no other shop changes.
+    const bigItems = /anandhi\s+bhavan/i.test(restaurant.restaurant_name || "");
+
     // ── Header ── (the emphasised block, matching the reference bill)
     if (cfg.header_title && cfg.header_title.trim()) {
         out.push(bold(center(cfg.header_title.trim().toUpperCase(), W)));
     }
     if (cfg.show_restaurant_name) {
         out.push(heading(center((restaurant.restaurant_name || "Restaurant").toUpperCase(), W)));
+        if (bigItems) out.push("");   // Anandhi: a little space under the name, before the address
     }
     // GSTIN under the trading name, then the postal address — the order the
     // printed reference bill reads in.
@@ -279,6 +285,12 @@ export function buildBillText({ order = {}, restaurant = {}, format = {} }) {
         out.push(bold(center(`Phone No: ${custPhone}`, W)));
         const custName = String(order.customer_name || "").trim();
         if (custName) out.push(center(`Name: ${custName}`, W));
+        // Delivery address + locality (optional). Left-aligned and wrapped so a
+        // long address prints in full across as many lines as it needs.
+        const custAddr = String(order.customer_address || "").trim();
+        if (custAddr) wrap(`Adr: ${custAddr}`, W).forEach((l) => out.push(l));
+        const custLoc = String(order.customer_locality || "").trim();
+        if (custLoc) wrap(`Area: ${custLoc}`, W).forEach((l) => out.push(l));
     }
 
     out.push(repeat("-", W));
@@ -302,15 +314,18 @@ export function buildBillText({ order = {}, restaurant = {}, format = {} }) {
         const lineTotal = rate * qty;
         const nameLines = wrap(it.item_name || it.name || "Item", C.item - 1);
 
-        out.push(
+        const itemRow =
             cell(`${idx + 1}`, C.no) +
             cell(nameLines[0], C.item) +
             (cfg.show_item_qty ? cell(qty, C.qty, true) : repeat(" ", C.qty)) +
             (cfg.show_item_price ? cell(rate.toFixed(2), C.price, true) : repeat(" ", C.price)) +
-            cell(lineTotal.toFixed(2), C.amt, true)
-        );
+            cell(lineTotal.toFixed(2), C.amt, true);
+        out.push(bigItems ? tall(itemRow) : itemRow);
         // Continuation lines of a long name sit under the item column.
-        nameLines.slice(1).forEach((l) => out.push(repeat(" ", C.no) + l));
+        nameLines.slice(1).forEach((l) => {
+            const cont = repeat(" ", C.no) + l;
+            out.push(bigItems ? tall(cont) : cont);
+        });
 
         // On a multi-stylist bill, name who did this service under its line.
         if (multiStylist && (it.stylist_name || "").trim()) {

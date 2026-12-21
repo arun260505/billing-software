@@ -219,6 +219,21 @@
 .cashier-app .out-of-stock-card { opacity: .55; }
 .cashier-app .out-of-stock-card .menu-price { color: #94a3b8; }
 
+/* Anandhi Bhavan — bigger menu tiles + text. Gated by the .big-menu root class
+   set in Dashboard.js only when the shop is Anandhi. These selectors carry two
+   classes on the root element, so they out-rank the single-class responsive
+   breakpoints further down and the tiles stay large even on a scaled screen. */
+.cashier-app.big-menu .pos-menu-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; }
+.cashier-app.big-menu .menu-card { min-height: 150px; padding: 18px; }
+.cashier-app.big-menu .menu-name { font-size: 20px; line-height: 1.3; margin-bottom: 6px; }
+.cashier-app.big-menu .menu-desc { font-size: 14px; }
+.cashier-app.big-menu .menu-price { font-size: 22px; }
+.cashier-app.big-menu .veg-dot { width: 20px; height: 20px; margin-bottom: 12px; }
+.cashier-app.big-menu .mc-add { width: 42px; height: 42px; flex-basis: 42px; font-size: 26px; }
+.cashier-app.big-menu .mc-qty-badge { min-width: 42px; height: 42px; font-size: 17px; }
+.cashier-app.big-menu .mc-step { width: 32px; height: 32px; font-size: 20px; }
+.cashier-app.big-menu .mc-qty { font-size: 17px; }
+
 /* Per-service stylist picker under each cart line (salon). Defaults to the
    bill's stylist; change it when a different person did that service. */
 .cashier-app .sl-line-stylist {
@@ -356,6 +371,9 @@
 .cashier-app .pos-ps-name { font-size: 13px; font-weight: 700; color: #2563eb; }
 .cashier-app .pos-phone-field input { width: 100%; box-sizing: border-box; border: 1.5px solid #93c5fd; border-radius: 9px; padding: 9px 12px; font-size: 15px; font-weight: 700; letter-spacing: .5px; color: #0f172a; }
 .cashier-app .pos-phone-field input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+/* Delivery address box (optional) — same look as the inputs, taller + wrapping. */
+.cashier-app .pos-phone-field .pos-addr-input { width: 100%; box-sizing: border-box; border: 1.5px solid #93c5fd; border-radius: 9px; padding: 9px 12px; font-size: 14px; font-weight: 600; color: #0f172a; font-family: inherit; resize: vertical; min-height: 44px; line-height: 1.35; }
+.cashier-app .pos-phone-field .pos-addr-input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
 
 /* Held (parked) order chip — amber, with a small ✕ to discard — and the Hold button. */
 .cashier-app .pos-tchip.hold { border-color: #f59e0b; background: #fff7ed; }
@@ -396,8 +414,8 @@
 .cashier-app .bill-payment { padding: 8px 0 16px; }
 .cashier-app .bill-payment .tbill-split { margin-top: 12px; }
 .cashier-app .bill-pay-label { display: block; font-size: 13px; font-weight: 700; color: #475569; margin-bottom: 8px; }
-.cashier-app .bill-pay-methods { display: flex; gap: 10px; }
-.cashier-app .bill-pay-btn { flex: 1; padding: 12px; border-radius: 10px; border: 1.5px solid #e2e8f0; background: #fff; font-size: 14px; font-weight: 700; color: #475569; cursor: pointer; }
+.cashier-app .bill-pay-methods { display: flex; flex-wrap: wrap; gap: 10px; }
+.cashier-app .bill-pay-btn { flex: 1 1 72px; min-width: 72px; padding: 12px; border-radius: 10px; border: 1.5px solid #e2e8f0; background: #fff; font-size: 14px; font-weight: 700; color: #475569; cursor: pointer; white-space: nowrap; }
 .cashier-app .bill-pay-methods .bill-split-option { flex: 0 0 auto; }
 .cashier-app .bill-pay-active { border-color: #2563eb; background: #f0fdfa; color: #2563eb; }
 .cashier-app .bill-confirm-btn { width: 100%; padding: 15px; border-radius: 12px; border: none; background: #2563eb; color: #fff; font-size: 16px; font-weight: 800; cursor: pointer; position: sticky; bottom: 0; box-shadow: 0 -8px 18px #fff; }

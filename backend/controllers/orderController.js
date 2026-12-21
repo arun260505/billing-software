@@ -285,7 +285,9 @@ exports.getCustomerByPhone = (req, res) => {
         if (err) return error(res, err.message, 500);
         return success(res, "Customer lookup done.", {
             customer_phone: row ? row.customer_phone : null,
-            cust_name: row ? row.cust_name : null
+            cust_name: row ? row.cust_name : null,
+            customer_address: row ? row.customer_address : null,
+            customer_locality: row ? row.customer_locality : null
         });
     });
 };
@@ -301,7 +303,9 @@ exports.suggestCustomersByPhone = (req, res) => {
         if (err) return error(res, err.message, 500);
         return success(res, "Suggestions.", (rows || []).map((r) => ({
             customer_phone: r.customer_phone,
-            cust_name: r.cust_name || ""
+            cust_name: r.cust_name || "",
+            customer_address: r.customer_address || "",
+            customer_locality: r.customer_locality || ""
         })));
     });
 };

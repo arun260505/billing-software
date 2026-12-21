@@ -181,9 +181,11 @@ const createOrder = (order, callback) => {
             grand_total,
             payment_status,
             notes,
-            no_kitchen
+            no_kitchen,
+            customer_address,
+            customer_locality
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     db.query(sql, [
@@ -206,7 +208,11 @@ const createOrder = (order, callback) => {
         order.grand_total,
         order.payment_status,
         order.notes,
-        order.no_kitchen ? 1 : 0
+        order.no_kitchen ? 1 : 0,
+        // Phone-order delivery details (both optional). Saved so a returning
+        // number auto-fills them next time, and printed on the bill.
+        order.customer_address || null,
+        order.customer_locality || null
     ], callback);
 };
 
@@ -1693,7 +1699,10 @@ const getTodaysOrderCount = (restaurantId, callback) => {
 // Matched on digits only. One row per number, newest first, with its known name.
 const suggestCustomersByPhone = (restaurantId, prefixDigits, callback) => {
     db.query(
-        `SELECT customer_phone, MAX(cust_name) AS cust_name, MAX(created_at) AS last_at
+        `SELECT customer_phone, MAX(cust_name) AS cust_name,
+                MAX(customer_address) AS customer_address,
+                MAX(customer_locality) AS customer_locality,
+                MAX(created_at) AS last_at
          FROM orders
          WHERE restaurant_id = ?
            AND customer_phone IS NOT NULL AND customer_phone <> ''
@@ -1711,7 +1720,7 @@ const suggestCustomersByPhone = (restaurantId, prefixDigits, callback) => {
 // may carry spaces / + / -). Returns the row, or null when the number is new.
 const findCustomerByPhone = (restaurantId, phoneDigits, callback) => {
     db.query(
-        `SELECT customer_phone, cust_name
+        `SELECT customer_phone, cust_name, customer_address, customer_locality
          FROM orders
          WHERE restaurant_id = ?
            AND cust_name IS NOT NULL AND cust_name <> ''
