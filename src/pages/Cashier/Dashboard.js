@@ -336,15 +336,11 @@ function Dashboard() {
     const counterLabel = isAnandhi ? "Pickup" : "Counter";
     const channelLabel = (key) =>
         (isAnandhi && key === "phone") ? "Delivery" : (CHANNEL_BY_KEY[key]?.label || "");
-    // Anandhi carries the cart (and any typed customer details) across order-type
-    // switches — Pickup <-> Delivery <-> Online — with NO discard prompt, so a
-    // half-rung order isn't lost just by changing the type. Other shops confirm
-    // and clear as before.
-    const okToSwitchOrderType = () => {
-        if (isAnandhi) return true;
-        if (cart.length === 0) return true;
-        return window.confirm("You have an unfinished order. Discard it?");
-    };
+    // Switching order type — Counter / Pickup / Delivery / Online / Bill Only —
+    // ALWAYS keeps the cart now, for EVERY shop, with no "discard?" prompt, since
+    // nothing is thrown away by changing the type. (Customer details are still
+    // reset for non-delivery shops below; Anandhi keeps those too.)
+    const okToSwitchOrderType = () => true;
 
     // Returning customers: from the 3rd digit on, fetch past phone-order customers
     // whose number STARTS WITH what's typed and show them as a dropdown, so the
@@ -736,7 +732,6 @@ function Dashboard() {
         if (!isAnandhi) {
             setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
             setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
-            setCart([]);   // Anandhi keeps the cart + details across a type switch
         }
         setEditingOrder(null);
         await loadTables();
@@ -754,7 +749,6 @@ function Dashboard() {
         if (!isAnandhi) {
             setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
             setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
-            setCart([]);
         }
         setEditingOrder(null);
         await loadTables();
@@ -772,7 +766,6 @@ function Dashboard() {
         if (!isAnandhi) {
             setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;   // fresh boxes for a Phone order
             setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
-            setCart([]);
         }
         setEditingOrder(null);
         await loadTables();
@@ -793,7 +786,6 @@ function Dashboard() {
         if (!isAnandhi) {
             setCustomerPhone(""); setCustomerName(""); nameTouchedRef.current = false;
             setCustomerAddress(""); setCustomerLocality(""); addrTouchedRef.current = false;
-            setCart([]);
         }
         setEditingOrder(null);
         await loadTables();
