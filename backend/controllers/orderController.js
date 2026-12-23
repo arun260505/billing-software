@@ -8,6 +8,7 @@ const { success, error } = require("../utils/response");
 const { isSalon } = require("../utils/businessType");
 const { checkDiscount } = require("../utils/discountRules");
 const settingsModel = require("../models/settingsModel");
+const customerModel = require("../models/customerModel");
 const db = require("../config/db");
 
 // Totals come from utils/billing so a bill adds up the same way whether it is
@@ -142,8 +143,35 @@ function placeOrder(req, res, restaurantId, items) {
         const orderType = req.body.order_type || "Dine-In";
         const tableId = req.body.table_id;
 
+        // A phone/delivery bill carries a typed-in number + name (+ address) but
+        // no picked customer_id. Turn that into a real customer record and pin the
+        // order to it, so the Customers list builds up (and syncs to the cloud) and
+        // the same number is recognised next time. Salon bills already arrive with
+        // a customer_id and skip this; a counter bill has no number and skips it too.
+        // A hiccup here must never block the actual bill — on error we just carry on
+        // without a customer_id.
+        const ensureCustomer = (next) => {
+            const phone = String(req.body.customer_phone || "").trim();
+            if (req.body.customer_id || !phone) return next();
+
+            const address = [req.body.customer_address, req.body.customer_locality]
+                .map((s) => String(s || "").trim())
+                .filter(Boolean)
+                .join(", ");
+
+            customerModel.upsertFromOrder(
+                restaurantId,
+                { mobile: phone, name: req.body.cust_name, address },
+                (err, custId) => {
+                    if (!err && custId) req.body.customer_id = custId;
+                    return next();
+                }
+            );
+        };
+
         // Create a brand-new order (a table's FIRST send, or any counter/takeaway).
         const createNew = () => {
+          ensureCustomer(() => {
             generateOrderNumber(restaurantId, (err, orderNumber) => {
 
                 if (err) return error(res, err.message, 500);
@@ -200,6 +228,7 @@ function placeOrder(req, res, restaurantId, items) {
 
                 });
             });
+          });
         };
 
         // A dine-in table runs as ONE order that ACCUMULATES every waiter send,

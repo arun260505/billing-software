@@ -116,6 +116,65 @@ const createCustomer = (customer, callback) => {
     ], callback);
 };
 
+// Turn a phone/delivery order's typed-in details into a real customer record.
+// One mobile = one customer per restaurant, so this finds the existing one or
+// creates it, and returns the local id the order should be pinned to
+// (customer_id). The customers table is a "both" sync table, so the row then
+// rides up to the cloud Customers list — and a reinstalled till gets it back.
+//
+// Latest NON-EMPTY name/address win; a blank field in the order never wipes a
+// value already on file. When nothing actually changes, no UPDATE runs, so
+// updated_at (and therefore the sync) stays put — no needless churn.
+const upsertFromOrder = (restaurantId, info, callback) => {
+
+    const mobile = String(info.mobile || "").trim();
+    if (!mobile) return callback(null, null);           // no number -> nothing to do
+
+    const name = String(info.name || "").trim();
+    const address = String(info.address || "").trim();
+
+    db.query(
+        `SELECT id, customer_name, address
+         FROM customers
+         WHERE restaurant_id = ? AND mobile = ? AND deleted_at IS NULL
+         ORDER BY id
+         LIMIT 1`,
+        [restaurantId, mobile],
+        (err, rows) => {
+            if (err) return callback(err);
+
+            if (rows && rows.length) {
+                const existing = rows[0];
+                const newName = name || existing.customer_name;
+                const newAddr = address || existing.address || null;
+
+                // Nothing new — skip the write so updated_at doesn't move.
+                if (newName === existing.customer_name &&
+                    (newAddr || null) === (existing.address || null)) {
+                    return callback(null, existing.id);
+                }
+
+                return db.query(
+                    `UPDATE customers
+                     SET customer_name = ?, address = ?
+                     WHERE id = ? AND restaurant_id = ? AND deleted_at IS NULL`,
+                    [newName, newAddr, existing.id, restaurantId],
+                    (uErr) => (uErr ? callback(uErr) : callback(null, existing.id))
+                );
+            }
+
+            // New customer. Name falls back to the number so the Customers page
+            // row is never blank; mobile is NOT NULL so it is always set.
+            return db.query(
+                `INSERT INTO customers (restaurant_id, customer_name, mobile, address, status)
+                 VALUES (?, ?, ?, ?, 'Active')`,
+                [restaurantId, name || mobile, mobile, address || null],
+                (iErr, result) => (iErr ? callback(iErr) : callback(null, result.insertId))
+            );
+        }
+    );
+};
+
 // Update customer (tenant-scoped). Only the details a person can know about a
 // customer — the loyalty / order counters used to be overwritten with whatever
 // the request carried, NULL when it carried nothing.
@@ -198,6 +257,7 @@ module.exports = {
     getCustomerById,
     findByMobile,
     searchCustomers,
+    upsertFromOrder,
     createCustomer,
     updateCustomer,
     deleteCustomer,
