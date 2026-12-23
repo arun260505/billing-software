@@ -18,6 +18,8 @@ import OrderDetailsModal from "../../components/Admin/OrderDetailsModal";
 import { getOrders, markOrderServed, cancelOrder } from "../../services/orderService";
 import { getPayments } from "../../services/paymentService";
 import { isSalon } from "../../utils/businessType";
+import { orderChannelMeta } from "../../utils/orderChannels";
+import authService from "../../services/authService";
 
 import "../../styles/Admin/Dashboard.css";
 import "../../styles/pages/Admin/Orders.css";
@@ -48,13 +50,6 @@ const STATUS_LABELS = {
     Confirmed: "Confirmed"
 };
 
-const ORDER_TYPES = [
-    { value: "", label: "All Types", icon: "" },
-    { value: "Dine-In", label: "Dine-in", icon: "🍽" },
-    { value: "Takeaway", label: "Takeaway", icon: "📦" },
-    { value: "Delivery", label: "Delivery", icon: "🛵" }
-];
-
 const PAYMENT_OPTIONS = ["Paid", "Pending", "Partial", "Refunded"];
 
 const money = (v) =>
@@ -71,6 +66,9 @@ function Orders() {
     // types. Unpaid / Completed / Cancelled is the whole lifecycle, and the
     // customer is what identifies a bill.
     const salon = isSalon();
+    // Anandhi Bhavan names its channels differently (Pickup / Delivery / Online);
+    // every other shop keeps the plain names. Drives the Type column labels.
+    const isAnandhi = /anandhi\s+bhavan/i.test(authService.getUser()?.restaurant_name || "");
     const statusTabs = salon
         ? STATUS_TABS
             .filter((t) => ["all", "Pending", "Completed", "Cancelled"].includes(t.key))
@@ -271,9 +269,6 @@ function Orders() {
         }
     };
 
-    const typeMeta = (value) =>
-        ORDER_TYPES.find((t) => t.value === value) || { icon: "", label: value };
-
     const summaryCards = salon ? [
         { title: "Total Bills", value: summary.total, icon: <FaClipboardList />, color: "#2563EB", tab: "all" },
         { title: "Unpaid", value: summary.new, icon: <FaFireAlt />, color: "#F59E0B", tab: "Pending" },
@@ -461,7 +456,7 @@ function Orders() {
                             ) : (
                                 pageRows.map((order) => {
 
-                                    const meta = typeMeta(order.order_type);
+                                    const meta = orderChannelMeta(order, { isAnandhi });
                                     const canServe = !salon && ["Pending", "Preparing", "Ready"].includes(order.order_status);
                                     const canCancel = !["Completed", "Cancelled"].includes(order.order_status);
 
