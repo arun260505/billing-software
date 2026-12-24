@@ -18,9 +18,19 @@
 #                           phone connects straight to it even on a weak signal,
 #                           instead of relying only on the WiFi scan. Comma-list
 #                           for more than one. Leave off for scan-only (default).
+#   -CategoryOrder "A,B,C"  (optional) bake a per-shop category order for the
+#                           waiter's sliding category panel. Comma-separated
+#                           category names, exactly as spelled in the menu; any
+#                           category not listed falls after these in its normal
+#                           order. APK-only: the till cashier is NOT affected.
+#
+# Every waiter APK built here turns ON the two-pane layout (REACT_APP_WAITER_TWOPANE)
+# so categories show as a sliding side panel instead of the horizontal chip strip.
+# The till/cashier/owner builds never set these vars, so they are unchanged.
 
 param(
-    [string]$TillIp = ""
+    [string]$TillIp = "",
+    [string]$CategoryOrder = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,10 +38,14 @@ $repo = Split-Path -Parent $PSScriptRoot          # ...\billing-software
 $override = Join-Path $repo ".env.production.local"
 
 Write-Host "1/5  Writing temporary env override (blank REACT_APP_API_URL)..." -ForegroundColor Cyan
-$envLines = @("REACT_APP_API_URL=", "REACT_APP_TARGET=")
+$envLines = @("REACT_APP_API_URL=", "REACT_APP_TARGET=", "REACT_APP_WAITER_TWOPANE=1")
 if ($TillIp -ne "") {
     Write-Host "     baking fixed till IP(s): $TillIp" -ForegroundColor DarkGray
     $envLines += "REACT_APP_TILL_IP=$TillIp"
+}
+if ($CategoryOrder -ne "") {
+    Write-Host "     baking waiter category order ($($CategoryOrder.Split(',').Count) categories)" -ForegroundColor DarkGray
+    $envLines += "REACT_APP_WAITER_CAT_ORDER=$CategoryOrder"
 }
 Set-Content -Path $override -Value $envLines -Encoding Ascii
 

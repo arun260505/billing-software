@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import authService from "../../services/authService";
 import { getTables, updateTableStatus } from "../../services/tableService";
 import "../../styles/pages/Waiter/Dashboard.css";
-import { getCategories, getItemsByCategory, getAllItems, getFrequentItems } from "../../services/menuService";
+import { getCategories, getItemsByCategory, getAllItems } from "../../services/menuService";
 import { createOrder, getRunningOrders, getOrderDetails, getTableItems, markOrderServed, markItemServed, cancelItem, setItemQuantity, addBillItem, updateOrder, cancelOrder, getTodaysOrderCount, settleTable } from "../../services/orderService";
 import RunningOrders from "../../components/Waiter/RunningOrders";
 import CategoryTabs from "../../components/Waiter/CategoryTabs";
@@ -25,12 +25,34 @@ import {
 } from "../../utils/printerMode";
 import usePersistentCart from "../../hooks/usePersistentCart";
 
-// A synthetic first tab, waiter-app only: the shop's most-ordered items so the
-// floor can punch the regulars without hunting through categories. Its id is a
-// sentinel (never a real category id), so category loads branch on it to call
-// the /menu/items/frequent endpoint instead of a category fetch.
-const FREQUENT_CAT_ID = "__frequent__";
-const FREQUENT_CATEGORY = { id: FREQUENT_CAT_ID, category_name: "🔥 Frequent" };
+// Waiter APK only (both flags are set by packaging/build-waiter-apk.ps1, never by
+// the till/cashier/owner builds): render the categories as a bigger sliding side
+// panel ("two-pane") instead of the horizontal chip strip, and arrange them in a
+// per-shop custom order baked into the APK at build time. The cloud display_order
+// is left untouched, so the Tasty cashier keeps its original layout + order.
+const TWO_PANE = process.env.REACT_APP_WAITER_TWOPANE === "1";
+const CUSTOM_CAT_ORDER = (process.env.REACT_APP_WAITER_CAT_ORDER || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+// Reorder categories so the baked custom order comes first (matched by name,
+// case-insensitive); any category not in the list keeps its existing order after
+// the listed ones. A no-op when no custom order is baked (every non-APK build).
+const orderCategories = (cats) => {
+    if (!CUSTOM_CAT_ORDER.length) return cats;
+    const rank = new Map(CUSTOM_CAT_ORDER.map((name, i) => [name.toLowerCase(), i]));
+    const rankOf = (c) => {
+        const r = rank.get(String(c.category_name || "").toLowerCase());
+        return r === undefined ? Number.POSITIVE_INFINITY : r;
+    };
+    // Decorate-sort-undecorate keeps it stable within the same rank (so unlisted
+    // categories hold their incoming display_order instead of shuffling).
+    return cats
+        .map((c, i) => ({ c, i }))
+        .sort((a, b) => (rankOf(a.c) - rankOf(b.c)) || (a.i - b.i))
+        .map((x) => x.c);
+};
 
 function Dashboard() {
     // ── Existing state (unchanged) ──────────────────────────────────
@@ -79,6 +101,9 @@ function Dashboard() {
     // ── UI-only state (no business logic) ──────────────────────────
     const [tableFilter, setTableFilter] = useState("all");
     const [tableSearch, setTableSearch] = useState("");
+    // Waiter-APK two-pane only: is the sliding category panel open? Starts open
+    // when a table is picked so the waiter chooses a category first.
+    const [catDrawerOpen, setCatDrawerOpen] = useState(true);
 
     // ── Existing functions (unchanged) ──────────────────────────────
     function updateDateTime() {
@@ -173,11 +198,10 @@ function Dashboard() {
 
     useEffect(() => {
         if (!selectedCategory) return;
-        loadCategoryItems(selectedCategory);
+        loadMenuItems(selectedCategory);
         // Poll so availability changes (e.g. cashier marks Idli sold out) show
-        // up here within a few seconds without a manual refresh. The Frequent
-        // tab re-polls too, so a fresh big seller surfaces without a reload.
-        const t = setInterval(() => loadCategoryItems(selectedCategory), 4000);
+        // up here within a few seconds without a manual refresh.
+        const t = setInterval(() => loadMenuItems(selectedCategory), 4000);
         return () => clearInterval(t);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedCategory]);
@@ -284,17 +308,15 @@ function Dashboard() {
         try {
             const res = await getCategories();
             const cats = Array.isArray(res.data?.data) ? res.data.data : [];
-            // Pin the "Frequent" tab in front of the real categories (waiter app
-            // only — this screen isn't used by the cashier/POS).
-            const withFrequent = [FREQUENT_CATEGORY, ...cats];
-            setCategories(withFrequent);
+            // Arrange in the baked per-shop order (waiter APK); a no-op everywhere else.
+            const ordered = orderCategories(cats);
+            setCategories(ordered);
             // Only default the selection on first load; keep it on live re-polls
-            // so a synced-in category doesn't yank the waiter's current tab. The
-            // default is now the Frequent tab.
+            // so a synced-in category doesn't yank the waiter's current tab.
             // NOTE: this updater runs later, inside React's render — OUTSIDE the
             // try/catch — so any index into a possibly-undefined value must be
             // fully optional-chained, or it crashes the whole app (white screen).
-            setSelectedCategory((cur) => cur || (withFrequent[0]?.id ?? null));
+            setSelectedCategory((cur) => cur || (ordered[0]?.id ?? null));
         } catch (e) { console.error(e); }
     };
 
@@ -330,6 +352,7 @@ function Dashboard() {
             return;
         }
         setSelectedTable(table);
+        if (TWO_PANE) setCatDrawerOpen(true);   // start with the category picker open
         await loadCategories();
         // Fresh cart for the NEW batch (each send = a separate kitchen ticket).
         setCart([]);
@@ -349,20 +372,6 @@ function Dashboard() {
             setMenuItems(Array.isArray(res.data?.data) ? res.data.data : []);
         } catch (e) { console.error(e); }
     };
-
-    // The shop's most-ordered items (for the pinned "Frequent" tab). Reuses the
-    // same menuItems state so the menu cards + search behave exactly as usual.
-    const loadFrequentItems = async () => {
-        try {
-            const res = await getFrequentItems();
-            setMenuItems(Array.isArray(res.data?.data) ? res.data.data : []);
-        } catch (e) { console.error(e); }
-    };
-
-    // Route a tab to the right loader: the synthetic Frequent tab hits the
-    // frequent endpoint; every real category loads its own items as before.
-    const loadCategoryItems = (categoryId) =>
-        categoryId === FREQUENT_CAT_ID ? loadFrequentItems() : loadMenuItems(categoryId);
 
     // Whole menu, used when searching across all categories.
     const loadAllItems = async () => {
@@ -1011,11 +1020,27 @@ function Dashboard() {
                         </button>
                     </div>
 
-                    <CategoryTabs
-                        categories={categories}
-                        selectedCategory={selectedCategory}
-                        onSelectCategory={(id) => { setSearchTerm(""); setSelectedCategory(id); }}
-                    />
+                    {TWO_PANE ? (
+                        /* Waiter APK: a button that opens the sliding category panel.
+                           It shows the current category; tapping re-opens the panel. */
+                        <button
+                            type="button"
+                            className="w2-opencat"
+                            onClick={() => setCatDrawerOpen(true)}
+                        >
+                            <span className="w2-burger"><i/><i/><i/></span>
+                            <span className="w2-cur">
+                                {categories.find((c) => c.id === selectedCategory)?.category_name || "Categories"}
+                            </span>
+                            <span className="w2-caret">▾</span>
+                        </button>
+                    ) : (
+                        <CategoryTabs
+                            categories={categories}
+                            selectedCategory={selectedCategory}
+                            onSelectCategory={(id) => { setSearchTerm(""); setSelectedCategory(id); }}
+                        />
+                    )}
 
                     <div
                         className="menu-items"
@@ -1047,6 +1072,38 @@ function Dashboard() {
                             ))
                         )}
                     </div>
+
+                    {TWO_PANE && (
+                        <>
+                            <div
+                                className={`w2-backdrop${catDrawerOpen ? " show" : ""}`}
+                                onClick={() => setCatDrawerOpen(false)}
+                            />
+                            <aside className={`w2-drawer${catDrawerOpen ? " show" : ""}`}>
+                                <div className="w2-dhead">
+                                    <span>Categories</span>
+                                    <button type="button" onClick={() => setCatDrawerOpen(false)}>×</button>
+                                </div>
+                                <div className="w2-dlist">
+                                    {categories.map((c) => (
+                                        <button
+                                            key={c.id}
+                                            type="button"
+                                            className={selectedCategory === c.id ? "active" : ""}
+                                            onClick={() => {
+                                                setSearchTerm("");
+                                                setSelectedCategory(c.id);
+                                                setCatDrawerOpen(false);
+                                            }}
+                                        >
+                                            <span className="w2-nm">{c.category_name}</span>
+                                            <span className="w2-chev">›</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </aside>
+                        </>
+                    )}
                 </div>
 
                 {/* keeps the last menu items clear of the fixed Send bar */}

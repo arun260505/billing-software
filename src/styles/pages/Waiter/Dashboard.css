@@ -1206,3 +1206,59 @@
 .waiter-app .wbill-chip-name { font-size: 13px; font-weight: 600; color: #1a1a2e; }
 .waiter-app .wbill-chip-val { font-size: 11px; color: #64748b; }
 .waiter-app .wbill-chip.active .wbill-chip-val { color: #2563eb; }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   WAITER-APK TWO-PANE  (packaging/build-waiter-apk.ps1 sets REACT_APP_WAITER_TWOPANE)
+   Categories move into a bigger sliding side panel instead of the horizontal
+   strip; tapping one closes the panel so the item grid uses the full width.
+   The till's cashier/owner screens never set the flag, so they are unchanged.
+   ═══════════════════════════════════════════════════════════════════════ */
+.waiter-app .w2-opencat {
+    display: flex; align-items: center; gap: 10px; width: auto;
+    margin: 0 12px 6px; background: #2563eb; color: #fff; border: none;
+    border-radius: 12px; padding: 12px 14px; font-size: 15px; font-weight: 800;
+    cursor: pointer;
+}
+.waiter-app .w2-opencat:active { background: #1d4ed8; }
+.waiter-app .w2-opencat .w2-burger { display: inline-flex; flex-direction: column; gap: 3px; flex: 0 0 auto; }
+.waiter-app .w2-opencat .w2-burger i { width: 16px; height: 2px; background: #fff; border-radius: 2px; display: block; }
+.waiter-app .w2-opencat .w2-cur { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.waiter-app .w2-opencat .w2-caret { flex: 0 0 auto; opacity: .85; }
+
+.waiter-app .w2-backdrop {
+    position: fixed; inset: 0; background: rgba(15,23,42,.38);
+    opacity: 0; pointer-events: none; transition: opacity .22s ease; z-index: 1000;
+}
+.waiter-app .w2-backdrop.show { opacity: 1; pointer-events: auto; }
+
+.waiter-app .w2-drawer {
+    position: fixed; top: 0; left: 0; bottom: 0; width: 76%; max-width: 280px;
+    background: #fff; z-index: 1001; box-shadow: 6px 0 24px rgba(16,24,40,.22);
+    transform: translateX(-104%); transition: transform .24s ease;
+    display: flex; flex-direction: column;
+}
+.waiter-app .w2-drawer.show { transform: translateX(0); }
+.waiter-app .w2-drawer .w2-dhead {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px; border-bottom: 1px solid #eef1f5; font-weight: 800; font-size: 16px;
+    flex: 0 0 auto;
+}
+.waiter-app .w2-drawer .w2-dhead button {
+    border: none; background: #eef1f5; border-radius: 50%; width: 32px; height: 32px;
+    font-size: 18px; font-weight: 800; color: #334155; cursor: pointer; line-height: 1;
+}
+.waiter-app .w2-drawer .w2-dlist { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.waiter-app .w2-drawer .w2-dlist::-webkit-scrollbar { width: 3px; }
+.waiter-app .w2-drawer .w2-dlist::-webkit-scrollbar-thumb { background: #cfd6e0; border-radius: 3px; }
+.waiter-app .w2-drawer .w2-dlist button {
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+    border: none; background: transparent; cursor: pointer;
+    padding: 15px 16px; font-size: 15px; font-weight: 600; line-height: 1.3;
+    color: #334155; border-bottom: 1px solid #f4f6f9; min-height: 56px;
+}
+.waiter-app .w2-drawer .w2-dlist button .w2-nm { flex: 1; }
+.waiter-app .w2-drawer .w2-dlist button .w2-chev { margin-left: auto; color: #cbd5e1; font-weight: 800; flex: 0 0 auto; }
+.waiter-app .w2-drawer .w2-dlist button.active {
+    background: #eff4ff; color: #2563eb; font-weight: 800; box-shadow: inset 4px 0 0 #2563eb;
+}
+.waiter-app .w2-drawer .w2-dlist button.active .w2-chev { color: #2563eb; }
