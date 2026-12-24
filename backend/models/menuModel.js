@@ -310,3 +310,46 @@ exports.getWaiterItemsByCategory = (categoryId, restaurantId, callback) => {
     db.query(sql, [categoryId, restaurantId], callback);
 
 };
+
+// Most-ordered items for the waiter's "Frequent" tab (tenant-scoped).
+// Ranks menu items by total quantity sold over the recent window, skipping
+// cancelled/deleted orders. Same item shape as getWaiterItems so the menu card
+// renders identically. Items never ordered simply don't appear; the tab fills
+// itself as real orders come in. FREQUENT_WINDOW_DAYS / FREQUENT_LIMIT below
+// tune the lookback and how many items show.
+const FREQUENT_WINDOW_DAYS = 30;
+const FREQUENT_LIMIT = 20;
+exports.getFrequentWaiterItems = (restaurantId, callback) => {
+
+    const sql = `
+        SELECT
+            m.id,
+            m.item_name,
+            m.price,
+            m.gst,
+            m.food_type,
+            m.description,
+            (${effectiveAvailabilitySql}) AS available_quantity,
+            c.category_name,
+            c.start_time,
+            c.end_time,
+            (${timingAvailabilitySql}) AS is_category_timing_active,
+            COALESCE(SUM(oi.quantity), 0) AS freq_qty
+        FROM menu_items m
+        INNER JOIN categories c ON m.category_id = c.id
+        INNER JOIN order_items oi ON oi.menu_item_id = m.id
+        INNER JOIN orders o
+            ON o.id = oi.order_id
+           AND o.restaurant_id = m.restaurant_id
+           AND o.deleted_at IS NULL
+           AND o.order_status <> 'Cancelled'
+           AND o.created_at >= DATE_SUB(NOW(), INTERVAL ${FREQUENT_WINDOW_DAYS} DAY)
+        WHERE m.restaurant_id = ? AND m.deleted_at IS NULL
+        GROUP BY m.id, c.id
+        ORDER BY freq_qty DESC, m.item_name ASC
+        LIMIT ${FREQUENT_LIMIT}
+    `;
+
+    db.query(sql, [restaurantId], callback);
+
+};

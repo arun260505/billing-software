@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import authService from "../../services/authService";
 import { getTables, updateTableStatus } from "../../services/tableService";
 import "../../styles/pages/Waiter/Dashboard.css";
-import { getCategories, getItemsByCategory, getAllItems } from "../../services/menuService";
+import { getCategories, getItemsByCategory, getAllItems, getFrequentItems } from "../../services/menuService";
 import { createOrder, getRunningOrders, getOrderDetails, getTableItems, markOrderServed, markItemServed, cancelItem, setItemQuantity, addBillItem, updateOrder, cancelOrder, getTodaysOrderCount, settleTable } from "../../services/orderService";
 import RunningOrders from "../../components/Waiter/RunningOrders";
 import CategoryTabs from "../../components/Waiter/CategoryTabs";
@@ -24,6 +24,13 @@ import {
     shouldPrintKotOnSend
 } from "../../utils/printerMode";
 import usePersistentCart from "../../hooks/usePersistentCart";
+
+// A synthetic first tab, waiter-app only: the shop's most-ordered items so the
+// floor can punch the regulars without hunting through categories. Its id is a
+// sentinel (never a real category id), so category loads branch on it to call
+// the /menu/items/frequent endpoint instead of a category fetch.
+const FREQUENT_CAT_ID = "__frequent__";
+const FREQUENT_CATEGORY = { id: FREQUENT_CAT_ID, category_name: "🔥 Frequent" };
 
 function Dashboard() {
     // ── Existing state (unchanged) ──────────────────────────────────
@@ -166,11 +173,13 @@ function Dashboard() {
 
     useEffect(() => {
         if (!selectedCategory) return;
-        loadMenuItems(selectedCategory);
+        loadCategoryItems(selectedCategory);
         // Poll so availability changes (e.g. cashier marks Idli sold out) show
-        // up here within a few seconds without a manual refresh.
-        const t = setInterval(() => loadMenuItems(selectedCategory), 4000);
+        // up here within a few seconds without a manual refresh. The Frequent
+        // tab re-polls too, so a fresh big seller surfaces without a reload.
+        const t = setInterval(() => loadCategoryItems(selectedCategory), 4000);
         return () => clearInterval(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedCategory]);
 
     // While searching, keep the whole-menu list fresh (for live availability).
@@ -275,13 +284,17 @@ function Dashboard() {
         try {
             const res = await getCategories();
             const cats = Array.isArray(res.data?.data) ? res.data.data : [];
-            setCategories(cats);
+            // Pin the "Frequent" tab in front of the real categories (waiter app
+            // only — this screen isn't used by the cashier/POS).
+            const withFrequent = [FREQUENT_CATEGORY, ...cats];
+            setCategories(withFrequent);
             // Only default the selection on first load; keep it on live re-polls
-            // so a synced-in category doesn't yank the waiter's current tab.
+            // so a synced-in category doesn't yank the waiter's current tab. The
+            // default is now the Frequent tab.
             // NOTE: this updater runs later, inside React's render — OUTSIDE the
             // try/catch — so any index into a possibly-undefined value must be
             // fully optional-chained, or it crashes the whole app (white screen).
-            setSelectedCategory((cur) => cur || (cats[0]?.id ?? null));
+            setSelectedCategory((cur) => cur || (withFrequent[0]?.id ?? null));
         } catch (e) { console.error(e); }
     };
 
@@ -336,6 +349,20 @@ function Dashboard() {
             setMenuItems(Array.isArray(res.data?.data) ? res.data.data : []);
         } catch (e) { console.error(e); }
     };
+
+    // The shop's most-ordered items (for the pinned "Frequent" tab). Reuses the
+    // same menuItems state so the menu cards + search behave exactly as usual.
+    const loadFrequentItems = async () => {
+        try {
+            const res = await getFrequentItems();
+            setMenuItems(Array.isArray(res.data?.data) ? res.data.data : []);
+        } catch (e) { console.error(e); }
+    };
+
+    // Route a tab to the right loader: the synthetic Frequent tab hits the
+    // frequent endpoint; every real category loads its own items as before.
+    const loadCategoryItems = (categoryId) =>
+        categoryId === FREQUENT_CAT_ID ? loadFrequentItems() : loadMenuItems(categoryId);
 
     // Whole menu, used when searching across all categories.
     const loadAllItems = async () => {

@@ -14,6 +14,7 @@ router.get("/", menuController.getAllMenuItems);
 router.get("/summary", menuController.getSummary);
 router.get("/categories", menuController.getCategories);
 router.get("/items", menuController.getAllItems);
+router.get("/items/frequent", menuController.getFrequentItems);
 router.get("/items/category/:id", menuController.getItemsByCategory);
 
 // Availability toggle — cashier + admin (when an item runs out).

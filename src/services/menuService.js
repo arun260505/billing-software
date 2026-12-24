@@ -6,6 +6,8 @@ import api from "./api";
 export const getCategories = () => api.get("/menu/categories");
 export const getAllItems = () => api.get("/menu/items");
 export const getItemsByCategory = (id) => api.get(`/menu/items/category/${id}`);
+// Most-ordered items for the waiter app's "Frequent" tab.
+export const getFrequentItems = () => api.get("/menu/items/frequent");
 
 // Cashier/admin: mark an item available (1) or unavailable (0).
 export const setItemAvailability = (id, available) =>

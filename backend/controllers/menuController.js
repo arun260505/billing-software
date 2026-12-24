@@ -123,6 +123,19 @@ exports.getAllItems = (req, res) => {
 
 };
 
+// GET /api/menu/items/frequent — most-ordered items for the waiter's Frequent tab
+exports.getFrequentItems = (req, res) => {
+
+    menuModel.getFrequentWaiterItems(req.user.restaurant_id, (err, results) => {
+
+        if (err) return error(res, err.message, 500);
+
+        return success(res, "Frequent items fetched.", results);
+
+    });
+
+};
+
 // GET /api/menu/items/category/:id
 exports.getItemsByCategory = (req, res) => {
 
