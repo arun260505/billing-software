@@ -56,6 +56,17 @@ export function roleLabel(role, user = authService.getUser()) {
     return ROLE_LABELS[role] || role;
 }
 
+// Some restaurants call their order-taking floor staff "Captain" rather than
+// "Waiter". This only relabels the word on the owner's screens (Staff Activity);
+// the stored role stays "waiter", so logins, permissions and the waiter app are
+// unchanged. Matched by trading name, the same way billPrinter gates its
+// per-shop bill tweaks — add a shop's name here to switch it on for them.
+const CAPTAIN_SHOP_NAMES = ["tasty travel", "tast e travel"];
+export function usesCaptainLabel(user = authService.getUser()) {
+    const name = String(user?.restaurant_name || "").trim().toLowerCase();
+    return CAPTAIN_SHOP_NAMES.includes(name);
+}
+
 // A salon bill has no table, waiter or food licence line, whatever the saved
 // bill format says (it was designed for restaurants and defaults them on).
 export const salonBillFormat = (format = {}) => ({
