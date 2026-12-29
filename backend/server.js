@@ -593,6 +593,34 @@ db.query(
 // Syncs on the order_items row so the cloud agrees.
 addColumnIfMissing("order_items", "no_discount", "TINYINT(1) NOT NULL DEFAULT 0");
 
+// orders.online_ref — the Swiggy/Zomato order NUMBER for a captured online
+// order, so a reprint doesn't book a second bill (dedupe = source + online_ref).
+// NULL for every ordinary bill, so nothing changes for them. Rides the orders
+// up-sync (read by name) into the cloud for reports.
+addColumnIfMissing("orders", "online_ref", "VARCHAR(40) NULL");
+
+// online_item_map — links a Swiggy/Zomato PRINTED item name to one of this
+// shop's menu_items, so a captured online order can be booked against the real
+// menu (stock + reports). v1: LOCAL to the till (NOT in the sync registry), set
+// from the till's admin screen. No FK constraints so a boot on a fresh DB can't
+// deadlock on metadata locks; the model validates menu_item_id per restaurant.
+db.query(`
+    CREATE TABLE IF NOT EXISTS online_item_map (
+        id INT NOT NULL AUTO_INCREMENT,
+        restaurant_id INT NOT NULL,
+        platform VARCHAR(16) NOT NULL,
+        external_name VARCHAR(191) NOT NULL,
+        menu_item_id INT NOT NULL,
+        created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_online_item_map (restaurant_id, platform, external_name),
+        KEY idx_online_item_map_rest (restaurant_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+`, (err) => {
+    if (err) console.error("online_item_map table migration error:", err.message);
+});
+
 // settings.discount_per_item — the owner's choice of how a front-desk discount
 // is applied: 0 = whole bill (default), 1 = the desk picks which services the
 // discount covers (a round tick per service, excluded ones stay full price).
@@ -929,6 +957,7 @@ const inventoryRoutes = require("./routes/inventoryRoutes");
 const dayRoutes = require("./routes/dayRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
 const cloudReportRoutes = require("./routes/cloudReportRoutes");
+const onlineOrderRoutes = require("./routes/onlineOrderRoutes");
 
 /*
 |--------------------------------------------------------------------------
@@ -976,6 +1005,7 @@ app.use("/api/day", dayRoutes);
 app.use("/api/notifications", notificationRoutes);
 // Till-side proxy: a cashier's window onto this shop's full cloud reports.
 app.use("/api/cloud-reports", cloudReportRoutes);
+app.use("/api/online-orders", onlineOrderRoutes);
 /*
 |--------------------------------------------------------------------------
 | Test Route

@@ -3,6 +3,7 @@ import NetworkGate from "./components/NetworkGate";
 import WifiGuard from "./components/WifiGuard";
 import ServerConfig from "./components/ServerConfig";
 import AppNotify, { installAlertBridge } from "./components/AppNotify";
+import OnlineOrderBridge from "./components/OnlineOrderBridge";
 import OwnerNotificationDaemon from "./ownerApp/OwnerNotificationDaemon";
 import { isNativeApp, getStoredServer, hasBakedApiUrl, isManualMode, isOwnerApp } from "./services/serverConfig";
 
@@ -62,6 +63,9 @@ function App() {
         <>
             {inner}
             <AppNotify />
+            {/* Swiggy/Zomato sidebar bridge — active only inside the till shell
+                on a shop with online channels on; a no-op everywhere else. */}
+            <OnlineOrderBridge />
         </>
     );
 

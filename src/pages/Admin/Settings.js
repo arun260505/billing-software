@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef } from "react";
 import AdminLayout from "../../layouts/AdminLayout";
 import printerSettingService from "../../services/printerSettingService";
 import settingsService from "../../services/settingsService";
+import onlineOrderService from "../../services/onlineOrderService";
 import {
     PRINTER_MODE_OPTIONS,
     DEFAULT_PRINTER_MODE,
@@ -27,7 +28,8 @@ const TABS = [
     { key: "staff", label: "Staff & Permissions" },
     { key: "security", label: "Security" },
     { key: "printers", label: "Printers & Kitchen" },
-    { key: "order-number-format", label: "Order Number Format" }
+    { key: "order-number-format", label: "Order Number Format" },
+    { key: "online-items", label: "Online Items" }
 ];
 
 const CURRENCIES = [
@@ -1067,6 +1069,162 @@ function TabPrintersKitchen() {
 }
 
 // ═══════════════════════════════════════════════════════════════
+// Tab: Online Items — map a Swiggy/Zomato printed item name to one of this
+// shop's menu items, so a captured online order can be booked against the real
+// menu. Shown for restaurants that have Swiggy/Zomato switched on under
+// Printers & Kitchen → Order Types. (Enabling the channel itself stays there;
+// this tab is only the item links, the one genuinely new piece.)
+// ═══════════════════════════════════════════════════════════════
+function TabOnlineItems() {
+    const [enabledPlatforms, setEnabledPlatforms] = useState([]);
+    const [mappings, setMappings] = useState([]);
+    const [menu, setMenu] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+    const [form, setForm] = useState({ platform: "", external_name: "", menu_item_id: "" });
+    const [busy, setBusy] = useState(false);
+    const [formError, setFormError] = useState("");
+
+    const loadMappings = useCallback(() => (
+        onlineOrderService.getMappings().then((res) => {
+            setMappings(res.data?.data?.mappings || []);
+            setMenu(res.data?.data?.menu || []);
+        })
+    ), []);
+
+    useEffect(() => {
+        Promise.all([
+            printerSettingService.getPrinterSetting().then((res) => {
+                const ch = String(res.data?.data?.setting?.order_channels || "")
+                    .split(",").map((s) => s.trim().toLowerCase());
+                const plats = ["swiggy", "zomato"].filter((p) => ch.includes(p));
+                setEnabledPlatforms(plats);
+                setForm((f) => ({ ...f, platform: plats[0] || "" }));
+            }),
+            loadMappings(),
+        ]).catch((err) => {
+            setError(err.response?.data?.message || "Could not load online item links.");
+        }).finally(() => setLoading(false));
+    }, [loadMappings]);
+
+    const menuName = (id) => menu.find((m) => Number(m.id) === Number(id))?.name || `#${id}`;
+
+    const addMapping = async () => {
+        setFormError("");
+        if (!form.platform) { setFormError("Pick a platform."); return; }
+        if (!form.external_name.trim() || !form.menu_item_id) {
+            setFormError("Type their item name and choose your menu item."); return;
+        }
+        setBusy(true);
+        try {
+            await onlineOrderService.saveMapping({
+                platform: form.platform,
+                external_name: form.external_name.trim(),
+                menu_item_id: Number(form.menu_item_id),
+            });
+            setForm((f) => ({ ...f, external_name: "", menu_item_id: "" }));
+            await loadMappings();
+        } catch (err) {
+            setFormError(err.response?.data?.message || "Could not link that item.");
+        } finally { setBusy(false); }
+    };
+
+    const removeMapping = async (id) => {
+        setBusy(true);
+        try { await onlineOrderService.deleteMapping(id); await loadMappings(); }
+        catch (err) { setFormError(err.response?.data?.message || "Could not remove that link."); }
+        finally { setBusy(false); }
+    };
+
+    if (loading) return <div className="set-loading">Loading online item links...</div>;
+
+    if (enabledPlatforms.length === 0) {
+        return (
+            <section className="set-section">
+                <div className="set-section-head">
+                    <h3>Online Items</h3>
+                    <p>
+                        Turn on <strong>Swiggy / Zomato</strong> first in{" "}
+                        <strong>Printers &amp; Kitchen → Order Types</strong>. Then come back here to
+                        link each online item name to one of your menu items.
+                    </p>
+                </div>
+            </section>
+        );
+    }
+
+    return (
+        <>
+            {error && <div className="set-alert set-alert-warn">{error}</div>}
+            <section className="set-section">
+                <div className="set-section-head">
+                    <h3>Online Items</h3>
+                    <p>
+                        Link each Swiggy/Zomato item name (exactly as it prints) to one of your menu
+                        items. An online order only books once every item on it is linked — otherwise
+                        the till asks you to link the missing ones first, so stock and reports stay right.
+                    </p>
+                </div>
+
+                {formError && <div className="set-alert set-alert-warn">{formError}</div>}
+
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", margin: "6px 0 18px" }}>
+                    <div className="set-field" style={{ margin: 0 }}>
+                        <label>Platform</label>
+                        <select value={form.platform} onChange={(e) => setForm((f) => ({ ...f, platform: e.target.value }))} disabled={busy}>
+                            {enabledPlatforms.map((p) => (
+                                <option key={p} value={p}>{p === "swiggy" ? "Swiggy" : "Zomato"}</option>
+                            ))}
+                        </select>
+                    </div>
+                    <div className="set-field" style={{ margin: 0, flex: "1 1 200px" }}>
+                        <label>Their item name (as printed)</label>
+                        <input type="text" value={form.external_name} placeholder="e.g. Mini Idly" disabled={busy}
+                            onChange={(e) => setForm((f) => ({ ...f, external_name: e.target.value }))} />
+                    </div>
+                    <div className="set-field" style={{ margin: 0, flex: "1 1 200px" }}>
+                        <label>Your menu item</label>
+                        <select value={form.menu_item_id} onChange={(e) => setForm((f) => ({ ...f, menu_item_id: e.target.value }))} disabled={busy}>
+                            <option value="">Choose…</option>
+                            {menu.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                        </select>
+                    </div>
+                    <button type="button" className="set-save-btn" onClick={addMapping} disabled={busy}>Link</button>
+                </div>
+
+                {mappings.length === 0 ? (
+                    <p className="set-field-hint">No items linked yet.</p>
+                ) : (
+                    <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                        <thead>
+                            <tr style={{ textAlign: "left", borderBottom: "1px solid #ddd" }}>
+                                <th style={{ padding: "6px 8px" }}>Platform</th>
+                                <th style={{ padding: "6px 8px" }}>Their item</th>
+                                <th style={{ padding: "6px 8px" }}>Your menu item</th>
+                                <th aria-label="actions" />
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {mappings.map((m) => (
+                                <tr key={m.id} style={{ borderBottom: "1px solid #f0f0f0" }}>
+                                    <td style={{ padding: "6px 8px", textTransform: "capitalize" }}>{m.platform}</td>
+                                    <td style={{ padding: "6px 8px" }}>{m.external_name}</td>
+                                    <td style={{ padding: "6px 8px" }}>{menuName(m.menu_item_id)}</td>
+                                    <td style={{ padding: "6px 8px", textAlign: "right" }}>
+                                        <button type="button" onClick={() => removeMapping(m.id)} disabled={busy}
+                                            style={{ color: "#c0392b", background: "none", border: "none", cursor: "pointer" }}>Remove</button>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                )}
+            </section>
+        </>
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════
 // Main Settings Component
 // ═══════════════════════════════════════════════════════════════
 
@@ -1594,7 +1752,8 @@ function Settings() {
         staff: <TabStaffPermissions />,
         security: <TabSecurity />,
         printers: <TabPrintersKitchen />,
-        "order-number-format": <TabOrderNumberFormat />
+        "order-number-format": <TabOrderNumberFormat />,
+        "online-items": <TabOnlineItems />
     };
 
     return (

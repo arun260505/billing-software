@@ -6,6 +6,15 @@
 // the installer's icon. It also drops the last browser chrome so it feels like a
 // real POS app.
 //
+// Online-orders sidebar (Swiggy/Zomato): the window can split into the till (left)
+// and a sidebar (right) that holds the Swiggy / Zomato PARTNER dashboards in their
+// own WebView2 panes (staff log in once; the session persists in the same user
+// data folder). When staff print an order on that dashboard, an injected hook
+// grabs the printout TEXT and hands it to the till page, which books it as a
+// Delivery bill via /api/online-orders/ingest. The sidebar only appears when the
+// till page asks for it (shops with Swiggy/Zomato switched on), so every other
+// till looks and behaves exactly as before.
+//
 // Kept to C# 5 so it compiles with the in-box .NET Framework compiler (csc.exe),
 // no SDK needed. References the WebView2 SDK DLLs in .\lib and needs the Evergreen
 // WebView2 runtime (present on current Win10/11).
@@ -13,6 +22,7 @@
 // Usage: InWallzTill.exe [url]   (defaults to http://localhost:5050/)
 
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -65,8 +75,25 @@ namespace InWallzTill
         private const int ICON_SMALL = 0;
         private const int ICON_BIG = 1;
 
+        // The partner dashboards shown in the sidebar. Plain constants so they are
+        // easy to adjust if Swiggy/Zomato move their partner login.
+        private const string SWIGGY_URL = "https://partner.swiggy.com";
+        private const string ZOMATO_URL = "https://www.zomato.com/partners/onlineordering";
+        private const int SIDEBAR_WIDTH = 440;
+
         private readonly string _url;
-        private WebView2 _web;
+        private CoreWebView2Environment _env;
+
+        // Layout: a split container, till on the left, the online sidebar on the
+        // right (collapsed until the till page asks for it).
+        private SplitContainer _split;
+        private WebView2 _mainWeb;
+
+        // Sidebar: a tab per enabled platform, each hosting a partner WebView2.
+        private TabControl _tabs;
+        private bool _sidebarBuilt;
+        private readonly Dictionary<string, WebView2> _panes = new Dictionary<string, WebView2>();
+
         private Icon _small, _big;
 
         public MainForm(string url)
@@ -93,9 +120,18 @@ namespace InWallzTill
             }
             catch { /* fall back to the embedded exe icon */ }
 
-            _web = new WebView2();
-            _web.Dock = DockStyle.Fill;
-            Controls.Add(_web);
+            _split = new SplitContainer();
+            _split.Dock = DockStyle.Fill;
+            _split.Orientation = Orientation.Vertical; // Panel1 = left, Panel2 = right
+            _split.FixedPanel = FixedPanel.Panel2;     // keep the sidebar width on resize
+            _split.Panel2Collapsed = true;             // hidden until asked for
+            _split.SplitterWidth = 4;
+
+            _mainWeb = new WebView2();
+            _mainWeb.Dock = DockStyle.Fill;
+            _split.Panel1.Controls.Add(_mainWeb);
+
+            Controls.Add(_split);
 
             Load += OnLoad;
         }
@@ -122,15 +158,19 @@ namespace InWallzTill
                     "InWallzTill", "WebView2");
                 Directory.CreateDirectory(dataDir);
 
-                CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, dataDir, null);
-                await _web.EnsureCoreWebView2Async(env);
+                _env = await CoreWebView2Environment.CreateAsync(null, dataDir, null);
+                await _mainWeb.EnsureCoreWebView2Async(_env);
 
                 // A POS shell: no default context menu, no dev tools, no status bar.
-                _web.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
-                _web.CoreWebView2.Settings.AreDevToolsEnabled = false;
-                _web.CoreWebView2.Settings.IsStatusBarEnabled = false;
+                _mainWeb.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+                _mainWeb.CoreWebView2.Settings.AreDevToolsEnabled = false;
+                _mainWeb.CoreWebView2.Settings.IsStatusBarEnabled = false;
 
-                _web.CoreWebView2.Navigate(_url);
+                // The till page talks to the shell through this channel: it asks for
+                // the sidebar (which platforms), and can toggle it.
+                _mainWeb.CoreWebView2.WebMessageReceived += OnMainMessage;
+
+                _mainWeb.CoreWebView2.Navigate(_url);
             }
             catch (Exception ex)
             {
@@ -139,6 +179,115 @@ namespace InWallzTill
                     "\r\n\r\nIf this keeps happening, the WebView2 runtime may be missing.",
                     "InWallz Billing", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        // ── Messages from the till page (the main WebView) ──────────────────────
+        // { type: 'online-sidebar', platforms: ['swiggy','zomato'] }  -> show panes
+        // { type: 'online-sidebar-toggle' }                           -> hide/show
+        private async void OnMainMessage(object sender, CoreWebView2WebMessageReceivedEventArgs args)
+        {
+            string json;
+            try { json = args.WebMessageAsJson; }
+            catch { return; }
+            if (string.IsNullOrEmpty(json)) return;
+
+            if (json.IndexOf("online-sidebar-toggle", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                if (_sidebarBuilt) _split.Panel2Collapsed = !_split.Panel2Collapsed;
+                return;
+            }
+
+            if (json.IndexOf("online-sidebar", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                var platforms = new List<string>();
+                // Deliberately simple: look for the platform names in the payload
+                // rather than pulling in a JSON parser (keeps the csc build light).
+                if (json.IndexOf("swiggy", StringComparison.OrdinalIgnoreCase) >= 0) platforms.Add("swiggy");
+                if (json.IndexOf("zomato", StringComparison.OrdinalIgnoreCase) >= 0) platforms.Add("zomato");
+                if (platforms.Count == 0) return;
+
+                await EnsureSidebar(platforms);
+                _split.Panel2Collapsed = false;
+                try { _split.SplitterDistance = Math.Max(300, ClientSize.Width - SIDEBAR_WIDTH); }
+                catch { /* window too small; leave the default split */ }
+            }
+        }
+
+        // Build the sidebar (once) with a tab + partner WebView2 per platform.
+        private async System.Threading.Tasks.Task EnsureSidebar(List<string> platforms)
+        {
+            if (!_sidebarBuilt)
+            {
+                _tabs = new TabControl();
+                _tabs.Dock = DockStyle.Fill;
+                _split.Panel2.Controls.Add(_tabs);
+                _sidebarBuilt = true;
+            }
+
+            foreach (string p in platforms)
+            {
+                if (_panes.ContainsKey(p)) continue;
+
+                string title = p == "swiggy" ? "Swiggy" : "Zomato";
+                string url = p == "swiggy" ? SWIGGY_URL : ZOMATO_URL;
+
+                var page = new TabPage(title);
+                var web = new WebView2();
+                web.Dock = DockStyle.Fill;
+                page.Controls.Add(web);
+                _tabs.TabPages.Add(page);
+                _panes[p] = web;
+
+                try
+                {
+                    await web.EnsureCoreWebView2Async(_env);
+                    // Inject the print hook BEFORE any page script runs, so it is in
+                    // place the first time staff print an order.
+                    await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(CaptureScript(p));
+                    web.CoreWebView2.WebMessageReceived += OnPaneMessage;
+                    web.CoreWebView2.Navigate(url);
+                }
+                catch
+                {
+                    // A pane that fails to start must not take the till down; the
+                    // other pane (and the till) keep working.
+                }
+            }
+        }
+
+        // The hook injected into each partner page. When the page prints (staff tap
+        // its Print button), grab the receipt TEXT and post it to the shell, then
+        // let the real print proceed so the ticket still prints.
+        private static string CaptureScript(string platform)
+        {
+            return
+                "(function(){" +
+                "if(window.__inwallzHook){return;}window.__inwallzHook=true;" +
+                "var P='" + platform + "';" +
+                "function grab(){try{var t=document.body?document.body.innerText:'';" +
+                "if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage({type:'online-capture',platform:P,text:t});}}catch(e){}}" +
+                "var rp=(typeof window.print==='function')?window.print.bind(window):null;" +
+                "window.print=function(){grab();return rp?rp():undefined;};" +
+                "window.addEventListener('beforeprint',grab);" +
+                "})();";
+        }
+
+        // A captured printout from a sidebar pane — forward it verbatim to the till
+        // page, which calls the authenticated ingest endpoint and shows the result.
+        private void OnPaneMessage(object sender, CoreWebView2WebMessageReceivedEventArgs args)
+        {
+            string json;
+            try { json = args.WebMessageAsJson; }
+            catch { return; }
+            if (string.IsNullOrEmpty(json)) return;
+            if (json.IndexOf("online-capture", StringComparison.OrdinalIgnoreCase) < 0) return;
+
+            try
+            {
+                if (_mainWeb != null && _mainWeb.CoreWebView2 != null)
+                    _mainWeb.CoreWebView2.PostWebMessageAsJson(json);
+            }
+            catch { /* if the till page isn't ready, the capture is simply dropped */ }
         }
     }
 }
