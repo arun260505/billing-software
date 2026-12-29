@@ -445,21 +445,21 @@ export function generateBillHtml({ order = {}, restaurant = {}, format = {} }) {
         an += `</div>`;
         an += anRule;
         // Items header
-        const anCols = `<colgroup><col style="width: 46%;"><col style="width: 14%;"><col style="width: 20%;"><col style="width: 20%;"></colgroup>`;
-        an += `<table style="width: 100%; border-collapse: collapse;">${anCols}`;
+        const anCols = `<colgroup><col style="width: 42%;"><col style="width: 13%;"><col style="width: 22%;"><col style="width: 23%;"></colgroup>`;
+        an += `<table style="width: 100%; border-collapse: collapse; table-layout: fixed;">${anCols}`;
         an += `<tr style="font-size: ${AN.hdr}; font-weight: 700;"><td style="text-align: left; padding: 1px 0;">Item</td>`;
-        an += cfg.show_item_qty ? `<td style="text-align: right;">Qty</td>` : `<td></td>`;
-        an += cfg.show_item_price ? `<td style="text-align: right;">Price</td>` : `<td></td>`;
-        an += `<td style="text-align: right;">Amount</td></tr></table>`;
+        an += cfg.show_item_qty ? `<td style="text-align: right; white-space: nowrap;">Qty</td>` : `<td></td>`;
+        an += cfg.show_item_price ? `<td style="text-align: right; white-space: nowrap;">Price</td>` : `<td></td>`;
+        an += `<td style="text-align: right; white-space: nowrap;">Amount</td></tr></table>`;
         an += anRule;
         // Items
-        an += `<table style="width: 100%; border-collapse: collapse;">${anCols}`;
+        an += `<table style="width: 100%; border-collapse: collapse; table-layout: fixed;">${anCols}`;
         items.forEach((it) => {
             const lineTotal = (Number(it.price || 0) * Number(it.quantity || 1)).toFixed(2);
             an += `<tr style="font-size: ${AN.item};"><td style="text-align: left; padding: 2px 0; white-space: normal;">${escapeHtml(it.item_name)}</td>`;
-            an += cfg.show_item_qty ? `<td style="text-align: right; font-size: ${AN.num};">${it.quantity}</td>` : `<td></td>`;
-            an += cfg.show_item_price ? `<td style="text-align: right; font-size: ${AN.num};">${Number(it.price || 0).toFixed(2)}</td>` : `<td></td>`;
-            an += `<td style="text-align: right; font-size: ${AN.num};">${lineTotal}</td></tr>`;
+            an += cfg.show_item_qty ? `<td style="text-align: right; font-size: ${AN.num}; white-space: nowrap;">${it.quantity}</td>` : `<td></td>`;
+            an += cfg.show_item_price ? `<td style="text-align: right; font-size: ${AN.num}; white-space: nowrap;">${Number(it.price || 0).toFixed(2)}</td>` : `<td></td>`;
+            an += `<td style="text-align: right; font-size: ${AN.num}; white-space: nowrap;">${lineTotal}</td></tr>`;
             if (it.notes) an += `<tr><td colspan="4" style="font-size: 9px; font-style: italic; color: #555;">* ${escapeHtml(it.notes)}</td></tr>`;
         });
         an += `</table>`;
