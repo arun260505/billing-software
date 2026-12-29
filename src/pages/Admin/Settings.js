@@ -89,7 +89,7 @@ function TabRestaurant() {
 
     // Anandhi Bhavan only: the GPay number shown on the WhatsApp bill for a Phone
     // order. Hidden for every other shop (the flow is Anandhi-only).
-    const isAnandhiShop = /anandhi\s+bhavan/i.test(data?.shop_name || data?.restaurant_name || "");
+    const isAnandhiShop = /anandhi\s*b[h]?avan/i.test(data?.shop_name || data?.restaurant_name || "");
 
     const handleSave = async () => {
         setSaving(true);

@@ -12,7 +12,7 @@
  */
 
 import { sanitizeCharges } from "./charges";
-import { DEFAULT_BILL_FORMAT, wantsBigBillNo } from "./billPrinter";
+import { DEFAULT_BILL_FORMAT, wantsBigBillNo, isAnandhiShop } from "./billPrinter";
 import { DEFAULT_KITCHEN_FORMAT, isParcelOrder } from "./kitchenPrinter";
 
 // Windows spools this through a GDI font that may not carry the ₹ glyph (U+20B9),
@@ -179,7 +179,7 @@ export function buildBillText({ order = {}, restaurant = {}, format = {} }) {
     // Anandhi Bhavan: print the item lines BIGGER (double height) and add a
     // little air under the shop name. Name-matched so it's robust to the
     // one/two-A spelling and survives a till reinstall; no other shop changes.
-    const bigItems = /anandhi\s+bhavan/i.test(restaurant.restaurant_name || "");
+    const bigItems = isAnandhiShop(restaurant);
 
     // ── Header ── (the emphasised block, matching the reference bill)
     if (cfg.header_title && cfg.header_title.trim()) {

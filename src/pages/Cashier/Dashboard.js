@@ -38,6 +38,7 @@ import { DEFAULT_KITCHEN_FORMAT } from "../../utils/kitchenPrinter";
 // Prints straight to the configured printer; falls back to the browser dialog
 // only when the till cannot print directly.
 import { printBillNow, printKotNow } from "../../utils/printDispatch";
+import { isAnandhiShop } from "../../utils/billPrinter";
 import { isSalon } from "../../utils/businessType";
 import Reports from "../Admin/Reports";
 import { getCloudReportsOverview } from "../../services/reportService";
@@ -362,9 +363,10 @@ function Dashboard() {
     // Shops that need DELIVERY capture (address + locality) on a phone order.
     // Only these see the extra boxes and print the address on the bill; every
     // other shop's phone order is unchanged.
-    const isAnandhi = /anandhi\s+bhavan/i.test(
-        restaurantInfo?.restaurant_name || currentUser?.restaurant_name || ""
-    );
+    const isAnandhi = isAnandhiShop({
+        uuid: restaurantInfo?.uuid,
+        restaurant_name: restaurantInfo?.restaurant_name || currentUser?.restaurant_name || ""
+    });
     const askDelivery = isAnandhi;   // capture + print address/locality for these shops
     // Anandhi labels its order types Pickup / Delivery (delivery-first restaurant),
     // matching its bill. The stored source stays Counter / Phone; only the on-screen
@@ -1780,9 +1782,10 @@ function Dashboard() {
     // Anandhi Bhavan: bigger menu tiles + text (name-matched, robust to the
     // one/two-A spelling). Adds a .big-menu root class the CSS keys off; no
     // other shop is affected.
-    const bigMenu = /anandhi\s+bhavan/i.test(
-        restaurantInfo?.restaurant_name || currentUser?.restaurant_name || ""
-    );
+    const bigMenu = isAnandhiShop({
+        uuid: restaurantInfo?.uuid,
+        restaurant_name: restaurantInfo?.restaurant_name || currentUser?.restaurant_name || ""
+    });
 
     // ── Render (desktop POS) ────────────────────────────────────────
     return (

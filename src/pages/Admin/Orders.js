@@ -68,7 +68,7 @@ function Orders() {
     const salon = isSalon();
     // Anandhi Bhavan names its channels differently (Pickup / Delivery / Online);
     // every other shop keeps the plain names. Drives the Type column labels.
-    const isAnandhi = /anandhi\s+bhavan/i.test(authService.getUser()?.restaurant_name || "");
+    const isAnandhi = /anandhi\s*b[h]?avan/i.test(authService.getUser()?.restaurant_name || "");
     const statusTabs = salon
         ? STATUS_TABS
             .filter((t) => ["all", "Pending", "Completed", "Cancelled"].includes(t.key))

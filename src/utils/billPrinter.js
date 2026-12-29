@@ -52,6 +52,17 @@ export function wantsBigBillNo(restaurant = {}) {
         BIG_BILL_NO_NAMES.includes(String(restaurant.restaurant_name || "").trim().toLowerCase());
 }
 
+// Anandhi Bhavan — the shop that gets the styled POS bill, phone-order WhatsApp,
+// delivery capture and the quiet (no-popup) flow. Keyed FIRST on the restaurant's
+// uuid, which never changes, so none of that can break if the owner edits the
+// display name in Settings or the till is reinstalled. The tolerant name match is
+// only a fallback (covers "Anandhi Bhavan", "Anandhi bavan", "Anandhi bavan veg").
+export const ANANDHI_UUIDS = ["66996cdf-fd22-11f1-9c04-04e8d4c80489"];
+export function isAnandhiShop(restaurant = {}) {
+    if (restaurant && ANANDHI_UUIDS.includes(restaurant.uuid)) return true;
+    return /anandhi\s*b[h]?avan/i.test(String((restaurant && restaurant.restaurant_name) || ""));
+}
+
 /**
  * Generate full HTML for bill preview and printing.
  */
@@ -100,7 +111,7 @@ export function generateBillHtml({ order = {}, restaurant = {}, format = {} }) {
     // thermal monospace, and they want InWallz to match it exactly. Name-matched
     // (same gate as the other Anandhi-only print tweaks in receiptText.js) so it
     // survives a till reinstall; every other shop keeps the monospace bill.
-    const anandhiArial = /anandhi\s+bhavan/i.test(restaurant.restaurant_name || "");
+    const anandhiArial = isAnandhiShop(restaurant);
 
     const thermalFont = anandhiArial
         ? "font-family: Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif; color: #000; line-height: 1.35; word-break: break-word;"
