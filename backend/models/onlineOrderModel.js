@@ -35,7 +35,7 @@ const upsertMapping = (restaurantId, platform, externalName, menuItemId, callbac
   const p = String(platform || "").toLowerCase();
   const name = String(externalName || "").trim();
   if (!name) return callback(new Error("Item name is required."));
-  if (p !== "swiggy" && p !== "zomato") return callback(new Error("Unknown platform."));
+  if (p !== "swiggy" && p !== "zomato" && p !== "ownly") return callback(new Error("Unknown platform."));
 
   // Guard: the menu item must belong to THIS restaurant (never map to another
   // shop's item id).
@@ -67,7 +67,7 @@ const deleteMapping = (restaurantId, id, callback) => {
 // Menu items for the mapping dropdown.
 const getMenuForMapping = (restaurantId, callback) => {
   db.query(
-    "SELECT id, item_name AS name FROM menu_items WHERE restaurant_id = ? AND deleted_at IS NULL ORDER BY item_name",
+    "SELECT id, item_name AS name, price FROM menu_items WHERE restaurant_id = ? AND deleted_at IS NULL ORDER BY item_name",
     [restaurantId],
     callback
   );

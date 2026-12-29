@@ -92,6 +92,8 @@ exports.ingest = (req, res) => {
   const userId = req.user.id;
   const platform = normPlatform(req.body.platform);
   const text = req.body.text;
+  const ING = "[online-ingest]";
+  console.log(`${ING} rid=${restaurantId} platform=${req.body.platform} textLen=${(text || "").length}`);
 
   if (!platform) return error(res, "Unknown platform (expected swiggy, zomato or ownly).", 400);
   if (!text || !String(text).trim()) return error(res, "No order text received.", 400);
@@ -99,6 +101,7 @@ exports.ingest = (req, res) => {
   platformEnabled(restaurantId, platform, (err, on) => {
     if (err) return error(res, err.message, 500);
     if (!on) {
+      console.log(`${ING} REJECT: ${platform} not enabled for rid=${restaurantId}`);
       return error(
         res,
         `${label(platform)} isn't enabled for this shop. Turn it on in Settings → Printers & Kitchen → Order types.`,
@@ -107,7 +110,9 @@ exports.ingest = (req, res) => {
     }
 
     const parsed = parseOnlineOrder(text);
+    console.log(`${ING} parsed platform=${parsed.platform} ok=${parsed.ok} items=${parsed.items.length} ref=${parsed.externalNumber}`);
     if (!parsed.items.length) {
+      console.log(`${ING} REJECT unreadable: ${JSON.stringify(parsed.warnings)}`);
       return res.status(422).json({
         success: false,
         code: "unreadable",
@@ -130,11 +135,15 @@ exports.ingest = (req, res) => {
         );
       }
 
-      // Soft name-match to the menu (so sales roll up by menu line); the
-      // platform's own printed amount is kept, and nothing is refused.
+      // Resolve each printed item to a menu line: first the shop's manual links
+      // (Settings → Online Items), then a direct name match. The link is what
+      // lets a name the menu doesn't carry verbatim — e.g. Ownly's
+      // "Idly (2 pcs)" → the menu's "Idly" — match and (for Ownly) price.
       onlineOrderModel.getMenuForMapping(restaurantId, (err, menuRows) => {
         if (err) return error(res, err.message, 500);
-        const { matched, unmatched } = onlineOrderModel.matchToMenu(parsed.items, menuRows);
+        onlineOrderModel.getMappings(restaurantId, platform, (mapErr, mapRows) => {
+          if (mapErr) return error(res, mapErr.message, 500);
+          const { matched, unmatched } = onlineOrderModel.matchToMenu(parsed.items, menuRows, mapRows);
 
         // Totals come straight from the printout — the platform's amount IS the
         // sale (their rates differ from the counter), so we don't re-price.
@@ -198,6 +207,7 @@ exports.ingest = (req, res) => {
 
               onlineOrderModel.setOnlineRef(orderId, ref, (refErr) => {
                 if (refErr) console.error("online_ref set failed:", refErr.message);
+                console.log(`${ING} BOOKED ${orderNumber} total=${grand_total} matched=${matched.length} unmatched=${unmatched.length}`);
                 return success(
                   res,
                   `${label(platform)} order booked.`,
@@ -215,6 +225,7 @@ exports.ingest = (req, res) => {
             });
           });
         });
+          });
       });
     });
   });

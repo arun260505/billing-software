@@ -79,6 +79,43 @@ test("parses a Swiggy-like printout (pattern-based, pending real sample)", () =>
   assert.equal(r.total, 315);
 });
 
+// Real Ownly printout (captured 2026-12-29 from Anandhi Bhavan print preview).
+// Ownly's layout has NO prices — just "Name x Qty" — and "Customer:"/"Order :".
+const OWNLY_REAL = `OWNLY
+   Order : 179843268398220 0120
+28-Dec-2026 10:08 AM
+FSSAI: 12422008002827
+Anandhi Bhavan
+Mambakkam
+Customer: Rajkunar
+-----------------------------
+Idly (2 pcs) x 1
+-----------------------------
+Total Quantity: 1`;
+
+test("parses the real Ownly printout (no prices; menu fills them)", () => {
+  const r = parseOnlineOrder(OWNLY_REAL);
+  assert.equal(r.platform, "ownly");
+  assert.equal(r.ok, true);
+  assert.equal(r.externalNumber, "179843268398220");
+  assert.equal(r.customerName, "Rajkunar");
+  assert.equal(r.items.length, 1, "should read exactly 1 item (not the Total Quantity line)");
+  assert.equal(r.items[0].name, "Idly (2 pcs)");
+  assert.equal(r.items[0].qty, 1);
+  assert.equal(r.items[0].price, null, "Ownly bills carry no price");
+  assert.equal(r.total, null);
+});
+
+test("Ownly: multiple items, ignores labels/separators", () => {
+  const r = parseOnlineOrder(
+    ["OWNLY", "Order : 55512 0121", "Customer: Test", "-----",
+     "Masala Dosa x 2", "Filter Coffee x 3", "-----", "Total Quantity: 5"].join("\n")
+  );
+  assert.equal(r.platform, "ownly");
+  assert.equal(r.externalNumber, "55512");
+  assert.deepEqual(r.items.map((i) => [i.name, i.qty]), [["Masala Dosa", 2], ["Filter Coffee", 3]]);
+});
+
 test("is defensive: never throws, flags empty input", () => {
   const r = parseOnlineOrder("");
   assert.equal(r.ok, false);

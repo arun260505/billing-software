@@ -8,6 +8,14 @@ function normName(s) {
   return String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+// A looser key: the name with any "( … )" portion/size note removed, e.g.
+// "Idly (2 pcs)" -> "idly", "Podi Idly (2)" -> "podi idly". Used as a SAFE
+// auto-link so an Ownly item whose printed name carries a portion note still
+// matches the menu line ("Idly") without the owner hand-linking every item.
+function baseName(s) {
+  return normName(String(s || "").replace(/\([^)]*\)/g, " "));
+}
+
 // Canonical platform label stored in orders.source ("Swiggy" | "Zomato" |
 // "Ownly"), to match the values that column was designed for (server.js
 // orders.source).
@@ -27,21 +35,60 @@ function platformLabel(platform) {
 // refused: it comes back in `unmatched` so it can still be recorded (by printed
 // name + amount) and still counts in Online sales.
 //   parsedItems: [{ name, qty, price, lineTotal }]  (from onlineOrderParser)
-//   menuRows:    [{ id, name }]                      (this shop's menu_items)
+//   menuRows:    [{ id, name, price }]               (this shop's menu_items)
+//   mapRows:     [{ external_name, menu_item_id }]   (this platform's manual links)
 //   -> { matched:  [{ menu_item_id, quantity, price, total, name }],
 //        unmatched:[{ name, quantity, price, total }] }
-function matchToMenu(parsedItems, menuRows) {
-  const byName = new Map(
-    (menuRows || []).map((r) => [normName(r.name), Number(r.id)])
+//
+// Resolution order for each printed item:
+//   1. A manual link (Settings → Online Items): the printed name → a menu item.
+//   2. A direct normalised name match against the menu.
+//   3. A base-name match (portion note in "( … )" ignored) — but ONLY when that
+//      base is unique in the menu, so "Idly (2 pcs)" auto-links to "Idly" with no
+//      hand-mapping, while an ambiguous base stays unmatched (never guesses).
+//   4. Otherwise unmatched (still recorded, by printed name).
+//
+// Price rule: Swiggy/Zomato print their own price, so that is kept as the sale.
+// Ownly prints NO price (it.price is null) — there we fall back to the resolved
+// menu item's price, which is correct because Ownly is the shop's own ordering
+// site and bills at menu rates. An unmatched Ownly item has no price source, so
+// it records at 0 (and is flagged) until the owner links it in Online Items.
+function matchToMenu(parsedItems, menuRows, mapRows) {
+  const menuByName = new Map(
+    (menuRows || []).map((r) => [normName(r.name), { id: Number(r.id), price: Number(r.price) || 0 }])
   );
+  const menuById = new Map(
+    (menuRows || []).map((r) => [Number(r.id), { id: Number(r.id), price: Number(r.price) || 0 }])
+  );
+  const mapByName = new Map(
+    (mapRows || []).map((r) => [normName(r.external_name), Number(r.menu_item_id)])
+  );
+  // Base-name index, with a count so an ambiguous base (two menu lines sharing it)
+  // is never auto-matched.
+  const menuByBase = new Map();
+  const baseCount = new Map();
+  for (const r of menuRows || []) {
+    const b = baseName(r.name);
+    baseCount.set(b, (baseCount.get(b) || 0) + 1);
+    menuByBase.set(b, { id: Number(r.id), price: Number(r.price) || 0 });
+  }
+
   const matched = [];
   const unmatched = [];
   for (const it of parsedItems || []) {
     const quantity = Math.max(1, Number(it.qty) || 1);
-    const price = Number(it.price) || 0;
+    const key = normName(it.name);
+    // 1) manual link, 2) exact menu name, 3) unique base name.
+    const mappedId = mapByName.get(key);
+    let hit = (mappedId && menuById.get(mappedId)) || menuByName.get(key) || null;
+    if (!hit) {
+      const b = baseName(it.name);
+      if (baseCount.get(b) === 1) hit = menuByBase.get(b) || null;
+    }
+    let price = Number(it.price) || 0;
+    if (!price && hit && hit.price) price = hit.price;   // Ownly: take the menu price
     const total = it.lineTotal != null ? Number(it.lineTotal) : Number((quantity * price).toFixed(2));
-    const id = byName.get(normName(it.name));
-    if (id) matched.push({ menu_item_id: id, quantity, price, total, name: it.name });
+    if (hit) matched.push({ menu_item_id: hit.id, quantity, price, total, name: it.name });
     else unmatched.push({ name: it.name, quantity, price, total });
   }
   return { matched, unmatched };

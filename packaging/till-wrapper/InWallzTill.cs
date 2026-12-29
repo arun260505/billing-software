@@ -375,27 +375,69 @@ namespace InWallzTill
         // The hook injected into each partner page. When the page prints (staff tap
         // its Print button), grab the receipt TEXT and post it to the shell, then
         // let the real print proceed so the ticket still prints.
+        //
+        // Print detection must be ROBUST: WebView2 does not reliably fire the DOM
+        // `beforeprint` event, and a dashboard may print via Ctrl+P, a button that
+        // calls window.print(), or an on-screen print view. So we listen on ALL of:
+        //   - window.print override (covers programmatic window.print())
+        //   - the 'beforeprint' event
+        //   - matchMedia('print') change (Chromium fires this whenever the page
+        //     enters print mode, however print was triggered — the reliable one)
+        //   - Ctrl/Cmd+P keydown (belt-and-braces)
+        // grab() is throttled so these overlapping triggers post only once.
         private static string CaptureScript(string platform)
         {
             return
                 "(function(){" +
                 "if(window.__inwallzHook){return;}window.__inwallzHook=true;" +
-                "var P='" + platform + "';" +
-                "function grab(){try{var t=document.body?document.body.innerText:'';" +
-                "if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage({type:'online-capture',platform:P,text:t});}}catch(e){}}" +
+                "var P='" + platform + "';var lastGrab=0;" +
+                // grab(force): post the page's text to the shell. force=true (the
+                // manual button) bypasses the throttle that stops the overlapping
+                // print triggers from double-posting.
+                "function grab(force){try{var n=Date.now();if(!force&&n-lastGrab<1500)return;lastGrab=n;" +
+                "var t=document.body?document.body.innerText:'';" +
+                "if(t&&window.chrome&&window.chrome.webview){window.chrome.webview.postMessage({type:'online-capture',platform:P,text:t});return true;}}catch(e){}return false;}" +
+                // Auto-capture on print (convenience; may not fire in every WebView2
+                // print path, which is why the manual button below is the sure path).
                 "var rp=(typeof window.print==='function')?window.print.bind(window):null;" +
                 "window.print=function(){grab();return rp?rp():undefined;};" +
-                "window.addEventListener('beforeprint',grab);" +
+                "window.addEventListener('beforeprint',function(){grab();});" +
+                "try{var mm=window.matchMedia&&window.matchMedia('print');if(mm){var h=function(e){if(!e||e.matches){grab();}};" +
+                "if(mm.addEventListener){mm.addEventListener('change',h);}else if(mm.addListener){mm.addListener(h);}}}catch(e){}" +
+                "window.addEventListener('keydown',function(e){try{if((e.ctrlKey||e.metaKey)&&(e.key==='p'||e.key==='P')){grab();}}catch(_){}},true);" +
+                // Manual, always-works capture button pinned to the partner page. The
+                // staff open the order and tap it — no dependence on print events.
+                "function mkBtn(){try{if(document.getElementById('__inwallzCap')||!document.body)return;" +
+                "var b=document.createElement('button');b.id='__inwallzCap';b.type='button';" +
+                "b.textContent='\\u2193 Capture to InWallz';" +
+                // Style via individual CSSOM properties, NOT setAttribute('style',...):
+                // a strict page CSP (Ownly has one) blocks the inline style ATTRIBUTE,
+                // which left the button present but unstyled/invisible. CSSOM property
+                // writes are not subject to style-src, so this shows on every partner.
+                "var S=b.style;S.position='fixed';S.zIndex='2147483647';S.right='14px';S.bottom='14px';" +
+                "S.padding='11px 16px';S.background='#ff297d';S.color='#fff';S.border='none';" +
+                "S.borderRadius='9px';S.fontFamily='Arial,sans-serif';S.fontSize='14px';S.fontWeight='700';" +
+                "S.boxShadow='0 4px 14px rgba(0,0,0,.35)';S.cursor='pointer';" +
+                "b.addEventListener('click',function(ev){ev.preventDefault();ev.stopPropagation();var ok=grab(true);b.textContent=ok?'\\u2713 Sent to InWallz':'\\u2717 Nothing to send';b.style.background=ok?'#16a34a':'#b45309';setTimeout(function(){b.textContent='\\u2193 Capture to InWallz';b.style.background='#ff297d';},2200);},true);" +
+                "document.body.appendChild(b);}catch(e){}}" +
+                "if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',mkBtn);}else{mkBtn();}" +
+                "setInterval(mkBtn,3000);" +
                 "})();";
         }
 
         // The new-order watcher injected into each partner page. It runs even while
         // the pane is hidden in the background. When the dashboard signals a new
-        // order — by playing its ring (the call fires even if the audio is muted),
-        // raising a notification, or putting a count in the tab title — it posts
-        // 'online-alert' to the shell, which rings the till. Throttled so a looping
-        // ring doesn't spam. Signal tuning (which of these Swiggy/Zomato actually
-        // use) is finalised against a real order on a live partner login.
+        // order — by raising a browser notification, or putting a count in the tab
+        // title — it posts 'online-alert' to the shell, which rings the till.
+        // Throttled so a looping ring doesn't spam.
+        //
+        // We deliberately do NOT hook HTMLMediaElement.play / AudioBufferSourceNode
+        // because these dashboards (Ownly especially) play a short UI "click" sound
+        // on EVERY button/option tap, which made the till beep on every click. Real
+        // new orders always raise a browser notification (we auto-grant that
+        // permission) and/or change the tab title to "(1) ..."; a UI click does
+        // neither, so notification + title are the reliable, false-positive-free
+        // signals.
         private static string AlertScript(string platform)
         {
             return
@@ -409,8 +451,6 @@ namespace InWallzTill
                 "var armed=false;setTimeout(function(){armed=true;},10000);" +
                 "function ring(via){try{if(!armed)return;var n=Date.now();if(n-last<2500)return;last=n;" +
                 "if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage({type:'online-alert',platform:P,via:via});}}catch(e){}}" +
-                "try{var mp=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){try{ring('audio');}catch(e){}return mp.apply(this,arguments);};}catch(e){}" +
-                "try{if(window.AudioBufferSourceNode){var st=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(){try{ring('webaudio');}catch(e){}return st.apply(this,arguments);};}}catch(e){}" +
                 "try{var ON=window.Notification;if(ON){var NN=function(a,b){try{ring('notify');}catch(e){}return new ON(a,b);};NN.permission=ON.permission;NN.requestPermission=function(){return ON.requestPermission.apply(ON,arguments);};window.Notification=NN;}}catch(e){}" +
                 "try{var seen=document.title;var fire=function(){var t=document.title||'';if(t!==seen){seen=t;if(/\\(\\d+\\)|new order/i.test(t))ring('title');}};var mo=new MutationObserver(fire);var w=function(){var el=document.querySelector('title');if(el){mo.observe(el,{childList:true});}else{setTimeout(w,1500);}};w();}catch(e){}" +
                 "})();";

@@ -38,7 +38,63 @@ function detectPlatform(text) {
   const t = text.toLowerCase();
   if (t.includes("zomato")) return "zomato";
   if (t.includes("swiggy")) return "swiggy";
+  if (t.includes("ownly") || t.includes("ownl")) return "ownly";
   return "unknown";
+}
+
+// Ownly's printout is a different shape from Swiggy/Zomato: it has NO prices,
+// just item lines "Name x Qty" (e.g. "Idly (2 pcs) x 1"), a "Customer: <name>"
+// line, and an "Order : <long-id> <short-no>" line. Prices come from the shop's
+// own menu (Ownly is the shop's own ordering site, so the menu rate is correct)
+// — the parser leaves price null and matchToMenu fills it from the menu.
+//
+// An item line: the item NAME, then " x <qty>" at the very end. The name may
+// contain parentheses ("Idly (2 pcs)") but not a trailing " x <number>".
+const OWNLY_ITEM = /^(.+?)\s+[xX×]\s*(\d+)\s*$/;
+
+function parseOwnly(lines, raw) {
+  const warnings = [];
+  const items = [];
+  for (const line of lines) {
+    if (!line) continue;
+    const m = line.match(OWNLY_ITEM);
+    if (!m) continue;
+    const name = m[1].trim();
+    // Skip label/noise lines that happen to end in a number but aren't items.
+    if (!name || name.length < 2) continue;
+    if (NOT_A_NAME.test(name)) continue;
+    if (/^(total|order|bill|table|fssai|gst|phone|ph|mobile|otp|customer|date)\b/i.test(name)) continue;
+    const qty = Math.max(1, Number(m[2]) || 1);
+    items.push({ name, qty, price: null, lineTotal: null });
+  }
+  if (items.length === 0) warnings.push("No items could be read from this Ownly printout.");
+
+  // Order number: the "Order :" line carries a long id and a short no.
+  // ("179843268398220 0120"). Use the LONGEST digit run as the stable ref.
+  let externalNumber = null;
+  for (const line of lines) {
+    if (!/order\s*:/i.test(line)) continue;
+    const groups = (line.match(/\d{3,}/g) || []).sort((a, b) => b.length - a.length);
+    if (groups.length) { externalNumber = groups[0]; break; }
+  }
+
+  const customerName = labelled(lines, "Customer") || labelled(lines, "Name");
+
+  return {
+    ok: items.length > 0,
+    platform: "ownly",
+    externalNumber,
+    otp: labelled(lines, "OTP"),
+    customerName,
+    address: labelled(lines, "Address"),
+    paid: null,            // Ownly prints no payment state; treat as Paid downstream
+    items,
+    taxes: null,
+    discount: null,
+    total: null,           // no amount on the bill — menu prices fill it in
+    warnings,
+    raw,
+  };
 }
 
 // Grab "Label: value" style single-line fields.
@@ -85,6 +141,11 @@ function parseOnlineOrder(text) {
   const raw = String(text || "");
   const warnings = [];
   const lines = raw.split(/\r?\n/).map((l) => l.trim());
+
+  // Ownly has its own layout (no prices, "Name x Qty" items) — parse it apart
+  // from the Swiggy/Zomato qty×price logic below.
+  if (detectPlatform(raw) === "ownly") return parseOwnly(lines, raw);
+
   const platform = detectPlatform(raw);
   if (platform === "unknown") warnings.push("Could not tell if this is Swiggy or Zomato.");
 

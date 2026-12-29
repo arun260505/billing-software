@@ -28,10 +28,13 @@ const TABS = [
     { key: "staff", label: "Staff & Permissions" },
     { key: "security", label: "Security" },
     { key: "printers", label: "Printers & Kitchen" },
-    { key: "order-number-format", label: "Order Number Format" }
-    // "Online Items" mapping tab retired: online orders now record the printout's
-    // own item name + amount (soft name-matched to the menu for report roll-up),
-    // so there is nothing to map by hand.
+    { key: "order-number-format", label: "Order Number Format" },
+    // Online Items: link a partner's printed item name to a menu item. Needed for
+    // Ownly, whose bills carry item names (e.g. "Idly (2 pcs)") that differ from
+    // the menu ("Idly") and carry NO price — the link supplies both the menu line
+    // (for report roll-up) and the price. Swiggy/Zomato can link too when a name
+    // doesn't match; their printed price is still what's billed.
+    { key: "online-items", label: "Online Items" }
 ];
 
 const CURRENCIES = [
@@ -1087,7 +1090,6 @@ function TabPrintersKitchen() {
 // Printers & Kitchen → Order Types. (Enabling the channel itself stays there;
 // this tab is only the item links, the one genuinely new piece.)
 // ═══════════════════════════════════════════════════════════════
-// eslint-disable-next-line no-unused-vars
 function TabOnlineItems() {
     const [enabledPlatforms, setEnabledPlatforms] = useState([]);
     const [mappings, setMappings] = useState([]);
@@ -1110,7 +1112,7 @@ function TabOnlineItems() {
             printerSettingService.getPrinterSetting().then((res) => {
                 const ch = String(res.data?.data?.setting?.order_channels || "")
                     .split(",").map((s) => s.trim().toLowerCase());
-                const plats = ["swiggy", "zomato"].filter((p) => ch.includes(p));
+                const plats = ["swiggy", "zomato", "ownly"].filter((p) => ch.includes(p));
                 setEnabledPlatforms(plats);
                 setForm((f) => ({ ...f, platform: plats[0] || "" }));
             }),
@@ -1186,7 +1188,7 @@ function TabOnlineItems() {
                         <label>Platform</label>
                         <select value={form.platform} onChange={(e) => setForm((f) => ({ ...f, platform: e.target.value }))} disabled={busy}>
                             {enabledPlatforms.map((p) => (
-                                <option key={p} value={p}>{p === "swiggy" ? "Swiggy" : "Zomato"}</option>
+                                <option key={p} value={p}>{p === "swiggy" ? "Swiggy" : p === "ownly" ? "Ownly" : "Zomato"}</option>
                             ))}
                         </select>
                     </div>
@@ -1765,8 +1767,8 @@ function Settings() {
         staff: <TabStaffPermissions />,
         security: <TabSecurity />,
         printers: <TabPrintersKitchen />,
-        "order-number-format": <TabOrderNumberFormat />
-        // "online-items": <TabOnlineItems /> — retired (see TABS above).
+        "order-number-format": <TabOrderNumberFormat />,
+        "online-items": <TabOnlineItems />
     };
 
     return (

@@ -883,6 +883,7 @@ function Dashboard() {
         if (!onlineOpen) await handleOnlineGroup(onlineChannels);
         pickOnline(key);
     };
+
     // Keep the latest handler reachable from the alarm's "Open" custom event
     // without re-subscribing the listener on every render.
     const handlePartnerChipRef = useRef(null);
@@ -1716,11 +1717,16 @@ function Dashboard() {
                 format: billFormat || {}
             });
 
-            // Keep the modal open on the now-Billed table; refresh so the tables
-            // bar shows "Billed" and the item list reflects any just-finalised state.
+            // Bill printed; the table is now Billed (occupied, not yet paid). Return
+            // to the tables view so staff can move on to the counter / other tables
+            // — Settle happens later by reopening the Billed table. (Previously the
+            // modal stayed open here, which read as the till "waiting" after print.)
+            setShowTableBill(false);
+            setTableBillTarget(null);
+            setTableBillItems([]);
+            setSelectedTable(null);
             await loadTables();
             await loadRunningOrders();
-            await loadTableBillItems(table.id);
         } catch (e) {
             alert(e.response?.data?.message || e.friendlyMessage || "Could not print the bill.");
         } finally {
