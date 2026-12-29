@@ -2187,7 +2187,7 @@ function Dashboard() {
                     menuItems={allItems}
                     busy={tableBillBusy}
                     charges={charges}
-                    defaultMethod={paymentDefault}
+                    defaultMethod={isAnandhi ? "UPI" : paymentDefault}
                     onSetQty={handleTableBillSetQty}
                     onRemoveGroup={handleTableBillRemove}
                     onAddItem={handleTableBillAdd}
@@ -2205,7 +2205,7 @@ function Dashboard() {
                     restaurant={restaurantInfo}
                     format={billFormat}
                     charges={charges}
-                    defaultMethod={paymentDefault}
+                    defaultMethod={isAnandhi ? "UPI" : paymentDefault}
                     ensureOrder={createCounterOrder}
                     onClose={() => setShowBill(false)}
                     onSuccess={handlePaymentSuccess}
