@@ -1,6 +1,7 @@
 import api from "../services/api";
 import { buildBillText, buildKotText, buildTestText, buildReportSlipText } from "./receiptText";
-import { printBill } from "./billPrinter";
+import { printBill, isAnandhiShop } from "./billPrinter";
+import { printBillImage } from "./billImagePrint";
 import { printKitchenTicket } from "./kitchenPrinter";
 import { printTestSlip } from "./testPrint";
 import { isNativeApp } from "../services/serverConfig";
@@ -76,12 +77,27 @@ async function dispatch({ payload, target, buildText, fallback }) {
 
 /** The customer bill. Always the cashier printer. */
 export function printBillNow({ order = {}, restaurant = {}, format = {} }) {
-    return dispatch({
+    const textDispatch = () => dispatch({
         payload: { order, restaurant, format },
         target: "cashier",
         buildText: buildBillText,
         fallback: () => printBill({ order, restaurant, format })
     });
+
+    // Anandhi Bhavan prints the bill as an IMAGE (the app's Arial layout — the
+    // approved format) instead of the printer's built-in blocky font. Any failure
+    // — no printer yet, render error, network — falls back to the normal text path
+    // below, so a bill is never lost. Every other shop is unchanged.
+    const paper = format.paper_size || "thermal";
+    if (isAnandhiShop(restaurant) && paper !== "a4") {
+        return printBillImage({ order, restaurant, format })
+            .then((r) => ({ direct: true, printer: r && r.printer }))
+            .catch((e) => {
+                console.warn(`Anandhi image bill failed (${e && e.message}); using text.`);
+                return textDispatch();
+            });
+    }
+    return textDispatch();
 }
 
 /** The kitchen ticket. Routes to the kitchen printer only on a two-printer setup. */

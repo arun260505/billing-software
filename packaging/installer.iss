@@ -34,7 +34,11 @@ SolidCompression=yes
 WizardStyle=modern
 
 [Files]
-Source: "staging\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs
+; ignoreversion: force-overwrite every bundled file on an upgrade. Without it,
+; Inno skips files whose version looks "same or newer" — e.g. InWallzTill.exe
+; has no version info (0.0.0.0), so a reinstall would leave the OLD shell in
+; place and new shell features (partner pages) would never arrive.
+Source: "staging\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 ; No [Icons] here on purpose. A cmd/"start msedge --app" shortcut launches a
 ; plain Edge window that Windows treats as a SEPARATE taskbar button from the
