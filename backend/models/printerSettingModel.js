@@ -19,7 +19,7 @@ const DEFAULT_PRINTER_MODE = "dual_printer";
 // The OPTIONAL order channels an admin can switch on per shop. Counter and Table
 // are always available and are deliberately NOT in this list. Empty = today's
 // screen (Counter + Table only), so existing shops are untouched.
-const OPTIONAL_CHANNELS = ["takeaway", "phone", "swiggy", "zomato"];
+const OPTIONAL_CHANNELS = ["takeaway", "phone", "swiggy", "zomato", "ownly"];
 
 // Normalise whatever the admin saved (array or CSV string) to a clean CSV of the
 // allowed optional channels, order preserved, duplicates/garbage dropped.
