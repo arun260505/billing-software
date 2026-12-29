@@ -166,6 +166,11 @@ function Dashboard() {
     };
   }, [loadWaiters]);
 
+  // Show the online tiles ONLY for shops that have an online platform switched on
+  // (Swiggy / Zomato / Ownly in their order channels) — everyone else never sees
+  // them.
+  const onlineEnabled = /\b(swiggy|zomato|ownly)\b/i.test(String(summary.order_channels || ""));
+
   const cardData = [
     {
       title: "Today's Sales",
@@ -181,6 +186,22 @@ function Dashboard() {
       icon: "FaClipboardList",
       accent: "#16A34A"
     },
+    ...(onlineEnabled ? [
+      {
+        title: "Online Sales",
+        value: hideValues ? "₹••••••" : money(summary.online_sales),
+        sub: "Swiggy + Zomato + Ownly",
+        icon: "FaStore",
+        accent: "#F97316"
+      },
+      {
+        title: "Deliveries",
+        value: hideValues ? "••" : Number(summary.deliveries || 0),
+        sub: "Online orders today",
+        icon: "FaBoxOpen",
+        accent: "#14B8A6"
+      }
+    ] : []),
     {
       title: "Payment Collection",
       value: hideValues ? "₹••••••" : money(summary.total_collection),

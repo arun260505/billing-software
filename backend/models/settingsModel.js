@@ -30,6 +30,9 @@ const DEFAULT_RESTAURANT = {
     // 019: salon-wide default for which WhatsApp bills open in ('web' | 'app').
     // A till can override this on its own POS.
     whatsapp_via: "web",
+    // GPay/UPI number printed at the end of the WhatsApp bill for a Phone order
+    // (Anandhi). NULL = not set, so no GPay line is added.
+    gpay_number: null,
     // POS: tap a menu card to add (no + / stepper on the card; reduce in the cart).
     menu_tap_to_add: 0
 };
@@ -83,8 +86,9 @@ const saveRestaurantSettings = (restaurantId, data, callback) => {
         INSERT INTO settings
             (restaurant_id, restaurant_name, logo, address, phone, email,
              gst_number, currency, currency_symbol, tax_percentage, service_charge,
-             invoice_footer, time_zone, opening_time, closing_time, restaurant_status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             invoice_footer, time_zone, opening_time, closing_time, restaurant_status,
+             gpay_number)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
             restaurant_name   = VALUES(restaurant_name),
             logo              = VALUES(logo),
@@ -100,8 +104,11 @@ const saveRestaurantSettings = (restaurantId, data, callback) => {
             time_zone         = VALUES(time_zone),
             opening_time      = VALUES(opening_time),
             closing_time      = VALUES(closing_time),
-            restaurant_status = VALUES(restaurant_status)
+            restaurant_status = VALUES(restaurant_status),
+            gpay_number       = VALUES(gpay_number)
     `;
+    // GPay/UPI number: digits only, at most 20. Blank saves as NULL (no GPay line).
+    const gpay = String(data.gpay_number || "").replace(/\D/g, "").slice(0, 20) || null;
     const values = [
         restaurantId,
         (data.restaurant_name || "").slice(0, 150),
@@ -118,7 +125,8 @@ const saveRestaurantSettings = (restaurantId, data, callback) => {
         (data.time_zone || "Asia/Kolkata").slice(0, 50),
         data.opening_time || null,
         data.closing_time || null,
-        (data.restaurant_status || "Open").slice(0, 10)
+        (data.restaurant_status || "Open").slice(0, 10),
+        gpay
     ];
     db.query(sql, values, callback);
 };

@@ -6,7 +6,7 @@ import useEscapeClose from "../../hooks/useEscapeClose";
 // to apply automatically — GST, service charge, a standing fee — are on the bill
 // already; the rest are the chips the cashier can add. A restaurant with none
 // configured bills the goods and nothing else.
-function TableBillModal({ table, items, menuItems, busy, charges = [], onSetQty, onRemoveGroup, onAddItem, onServe, onGenerate, onClose, defaultMethod = "Cash" }) {
+function TableBillModal({ table, items, menuItems, busy, charges = [], onSetQty, onRemoveGroup, onAddItem, onServe, onGenerate, onClose, defaultMethod = "Cash", twoStep = false, billed = false, onPrintBill }) {
 
     // Esc closes this modal (src/hooks/useEscapeClose.js).
     useEscapeClose(onClose);
@@ -19,6 +19,12 @@ function TableBillModal({ table, items, menuItems, busy, charges = [], onSetQty,
     const [splitAmounts, setSplitAmounts] = useState({ Cash: "", Card: "", UPI: "", Wallet: "" });
     const [adding, setAdding] = useState(false);
     const [search, setSearch] = useState("");
+    // Anandhi two-step: the bill is PRINTED first (marks the table "Billed"),
+    // then SETTLED separately once the customer pays. `printed` tracks whether a
+    // bill has gone out on this open modal (seeded from the table's Billed state)
+    // so the header and buttons read right. A reprint after adding an item is
+    // always allowed.
+    const [printed, setPrinted] = useState(!!billed);
     // A dine-in TABLE bill follows the waiter (dine-in) pre-tick, whether the
     // waiter or the cashier rings it up — the customer ate here and parcel is
     // occasional. The cashier's COUNTER bill uses the cashier pre-tick instead.
@@ -132,6 +138,13 @@ function TableBillModal({ table, items, menuItems, busy, charges = [], onSetQty,
     );
     const pick = (mi) => { onAddItem(mi); setSearch(""); setAdding(false); };
 
+    // Two-step PRINT: print the bill + mark the table Billed (no payment). On
+    // success flip `printed` so the screen reads "collect payment, then Settle".
+    const doPrint = async () => {
+        try { await onPrintBill(selectedCharges); setPrinted(true); }
+        catch { /* the parent surfaces the error */ }
+    };
+
     return (
         <div className="tbill-overlay" onClick={onClose}>
             <div className="tbill-modal" onClick={(e) => e.stopPropagation()}>
@@ -139,7 +152,11 @@ function TableBillModal({ table, items, menuItems, busy, charges = [], onSetQty,
                 <div className="tbill-head">
                     <div>
                         <h2>Bill · Table {table.table_number}</h2>
-                        <span className="tbill-sub">Review &amp; edit, then take payment</span>
+                        <span className="tbill-sub">
+                            {twoStep
+                                ? (printed ? "Bill printed — collect payment, then Settle to free the table" : "Review & print the bill; Settle separately once paid")
+                                : "Review & edit, then take payment"}
+                        </span>
                     </div>
                     <button className="tbill-close" onClick={onClose} disabled={busy}>✕</button>
                 </div>
@@ -340,13 +357,38 @@ function TableBillModal({ table, items, menuItems, busy, charges = [], onSetQty,
                         </div>
                     )}
 
-                    <button
-                        className="tbill-generate"
-                        disabled={busy || !canGenerate || !canGeneratePayments}
-                        onClick={() => onGenerate(payments, total, selectedCharges)}
-                    >
-                        {busy ? "Working…" : unservedCount > 0 ? `Served ${groups.length - unservedCount}/${groups.length} — Generate Locked` : `🖨 Generate Bill · ₹${total.toFixed(2)}`}
-                    </button>
+                    {twoStep ? (
+                        // Anandhi: PRINT marks the table Billed (no payment); SETTLE
+                        // records the payment and frees it (no print). Both stay
+                        // available — print first, settle when the customer pays;
+                        // a reprint after adding an item is fine.
+                        <div style={{ display: "flex", gap: "8px" }}>
+                            <button
+                                className="tbill-generate"
+                                style={{ flex: 1, background: printed ? "#0284c7" : "#0ea5e9" }}
+                                disabled={busy || !canGenerate}
+                                onClick={doPrint}
+                            >
+                                {busy ? "Working…" : unservedCount > 0 ? `Serve ${unservedCount} to print` : printed ? `🖨 Reprint · ₹${total.toFixed(2)}` : `🖨 Print Bill · ₹${total.toFixed(2)}`}
+                            </button>
+                            <button
+                                className="tbill-generate"
+                                style={{ flex: 1 }}
+                                disabled={busy || !canGenerate || !canGeneratePayments}
+                                onClick={() => onGenerate(payments, total, selectedCharges)}
+                            >
+                                {busy ? "Working…" : `💵 Settle · ₹${total.toFixed(2)}`}
+                            </button>
+                        </div>
+                    ) : (
+                        <button
+                            className="tbill-generate"
+                            disabled={busy || !canGenerate || !canGeneratePayments}
+                            onClick={() => onGenerate(payments, total, selectedCharges)}
+                        >
+                            {busy ? "Working…" : unservedCount > 0 ? `Served ${groups.length - unservedCount}/${groups.length} — Generate Locked` : `🖨 Generate Bill · ₹${total.toFixed(2)}`}
+                        </button>
+                    )}
                   </div>
                 </div>
 

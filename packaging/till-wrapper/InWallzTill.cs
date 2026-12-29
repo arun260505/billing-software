@@ -80,6 +80,7 @@ namespace InWallzTill
         // easy to adjust if Swiggy/Zomato move their partner login.
         private const string SWIGGY_URL = "https://partner.swiggy.com";
         private const string ZOMATO_URL = "https://www.zomato.com/partners/onlineordering";
+        private const string OWNLY_URL = "https://partner.ownly.food/";
         private const int SIDEBAR_WIDTH = 440;
 
         private readonly string _url;
@@ -91,10 +92,9 @@ namespace InWallzTill
         private WebView2 _mainWeb;
 
         // Partner view: one WebView2 per enabled platform, hosted directly in the
-        // bottom pane. Only the chosen platform's pane is visible; the till's own
-        // Swiggy/Zomato chips pick which (so there is no second row of tabs here).
-        private Panel _onlineBar;
-        private bool _sidebarBuilt;
+        // bottom pane and filling it. Only the chosen platform's pane is visible;
+        // the till's own Swiggy/Zomato chips pick which (no tabs, no back bar — the
+        // chips toggle the view and a table/Counter tap closes it).
         private readonly Dictionary<string, WebView2> _panes = new Dictionary<string, WebView2>();
 
         private Icon _small, _big;
@@ -161,7 +161,11 @@ namespace InWallzTill
                     "InWallzTill", "WebView2");
                 Directory.CreateDirectory(dataDir);
 
-                _env = await CoreWebView2Environment.CreateAsync(null, dataDir, null);
+                // Let partner pages play their new-order ring without a click, so
+                // the alarm fires even while the pane sits hidden in the background.
+                var opts = new CoreWebView2EnvironmentOptions();
+                opts.AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required";
+                _env = await CoreWebView2Environment.CreateAsync(null, dataDir, opts);
                 await _mainWeb.EnsureCoreWebView2Async(_env);
 
                 // A POS shell: no default context menu, no dev tools, no status bar.
@@ -203,6 +207,19 @@ namespace InWallzTill
                 return;
             }
 
+            // Preload the partner panes HIDDEN (on login) so they keep listening for
+            // new orders in the background — the alarm can fire before the cashier
+            // ever opens the Swiggy/Zomato view.
+            if (json.IndexOf("online-preload", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                var pre = new List<string>();
+                if (json.IndexOf("swiggy", StringComparison.OrdinalIgnoreCase) >= 0) pre.Add("swiggy");
+                if (json.IndexOf("zomato", StringComparison.OrdinalIgnoreCase) >= 0) pre.Add("zomato");
+                if (json.IndexOf("ownly", StringComparison.OrdinalIgnoreCase) >= 0) pre.Add("ownly");
+                if (pre.Count > 0) { var ignore = EnsureSidebar(pre); }
+                return;
+            }
+
             if (json.IndexOf("online-show", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 var platforms = new List<string>();
@@ -210,13 +227,14 @@ namespace InWallzTill
                 // rather than pulling in a JSON parser (keeps the csc build light).
                 if (json.IndexOf("swiggy", StringComparison.OrdinalIgnoreCase) >= 0) platforms.Add("swiggy");
                 if (json.IndexOf("zomato", StringComparison.OrdinalIgnoreCase) >= 0) platforms.Add("zomato");
+                if (json.IndexOf("ownly", StringComparison.OrdinalIgnoreCase) >= 0) platforms.Add("ownly");
                 if (platforms.Count == 0) return;
                 ShowOnline(platforms, ParseActive(json), ParseTop(json));
             }
         }
 
-        // Pull the "top" number (CSS px) out of the message. Crude on purpose, to
-        // avoid pulling a JSON parser into the csc build; falls back to 150.
+        // Pull the "top" number (physical px) out of the message. Crude on purpose,
+        // to avoid pulling a JSON parser into the csc build; falls back to 150.
         private static int ParseTop(string json)
         {
             try
@@ -257,9 +275,9 @@ namespace InWallzTill
         }
 
         // Show one partner dashboard in the lower pane, keeping the till's header
-        // and table bar visible in the top pane. 'topCss' is where the till's
-        // billing area starts, converted to device pixels for the splitter.
-        private async void ShowOnline(List<string> platforms, string active, int topCss)
+        // and table bar visible in the top pane. 'topPx' is where the till's
+        // billing area starts, in PHYSICAL pixels (the till already scaled it).
+        private async void ShowOnline(List<string> platforms, string active, int topPx)
         {
             await EnsureSidebar(platforms);
             if (string.IsNullOrEmpty(active) && platforms.Count > 0) active = platforms[0];
@@ -269,9 +287,11 @@ namespace InWallzTill
                 _split.Panel1Collapsed = false;
                 _split.Panel2Collapsed = false;
 
-                int dist = topCss;
-                try { dist = (int)Math.Round(topCss * (_mainWeb.DeviceDpi / 96.0)); }
-                catch { }
+                // topPx already comes in PHYSICAL pixels — the till multiplied its
+                // CSS measurement by window.devicePixelRatio, which is reliable (the
+                // control's DeviceDpi wrongly reports 96 here). The SplitContainer
+                // works in physical px too, so use it directly. +6 px breathing room.
+                int dist = topPx + 6;
 
                 int max = _split.Height - 120;
                 if (max < 80) max = 80;
@@ -282,7 +302,7 @@ namespace InWallzTill
             catch { }
         }
 
-        // Show only the chosen platform's pane; keep the Back bar on top.
+        // Show only the chosen platform's pane.
         private void SelectPane(string active)
         {
             if (string.IsNullOrEmpty(active)) return;
@@ -290,7 +310,6 @@ namespace InWallzTill
                 kv.Value.Visible = (kv.Key == active);
             WebView2 w;
             if (_panes.TryGetValue(active, out w)) w.BringToFront();
-            if (_onlineBar != null) _onlineBar.BringToFront();
         }
 
         // Return to billing: hide the partner view so the till fills the window.
@@ -300,57 +319,36 @@ namespace InWallzTill
             catch { }
         }
 
-        // Build the bottom pane (once): a "Back to Billing" bar on top, and a
-        // partner WebView2 per platform hosted directly below it (no tab strip —
-        // the till's own Swiggy/Zomato chips pick which pane is visible).
+        // Make a partner WebView2 for each enabled platform, hosted directly in the
+        // bottom pane and filling it. No back bar / no tab strip — the till's own
+        // Swiggy/Zomato chips pick which pane shows (SelectPane) and close it.
         private async System.Threading.Tasks.Task EnsureSidebar(List<string> platforms)
         {
-            if (!_sidebarBuilt)
-            {
-                _onlineBar = new Panel();
-                _onlineBar.Dock = DockStyle.Top;
-                _onlineBar.Height = 46;
-                _onlineBar.BackColor = Color.FromArgb(17, 24, 39);
-                var back = new Button();
-                back.Text = "\u2190  Back to Billing";
-                back.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
-                back.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
-                back.Width = 190;
-                back.Height = 34;
-                back.Left = 8;
-                back.Top = 6;
-                back.FlatStyle = FlatStyle.Flat;
-                back.FlatAppearance.BorderSize = 0;
-                back.ForeColor = Color.White;
-                back.BackColor = Color.FromArgb(55, 65, 81);
-                back.Cursor = Cursors.Hand;
-                back.Click += delegate { HideOnline(); };
-                _onlineBar.Controls.Add(back);
-                _split.Panel2.Controls.Add(_onlineBar);
-
-                _sidebarBuilt = true;
-            }
-
             foreach (string p in platforms)
             {
                 if (_panes.ContainsKey(p)) continue;
 
-                string url = p == "swiggy" ? SWIGGY_URL : ZOMATO_URL;
+                string url = p == "swiggy" ? SWIGGY_URL : (p == "ownly" ? OWNLY_URL : ZOMATO_URL);
 
                 var web = new WebView2();
                 web.Dock = DockStyle.Fill;
                 web.Visible = false;                 // SelectPane shows the chosen one
                 _split.Panel2.Controls.Add(web);
-                _onlineBar.BringToFront();            // keep the Back bar above the pane
                 _panes[p] = web;
 
                 try
                 {
                     await web.EnsureCoreWebView2Async(_env);
-                    // Inject the print hook BEFORE any page script runs, so it is in
-                    // place the first time staff print an order.
+                    // Inject the hooks BEFORE any page script runs: the print hook
+                    // (books the order) and the new-order alert hook (rings the till).
                     await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(CaptureScript(p));
+                    await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(AlertScript(p));
                     web.CoreWebView2.WebMessageReceived += OnPaneMessage;
+                    // Always grant the partner dashboards notification permission:
+                    // Ownly (and the others) push new-order alerts through browser
+                    // notifications, so this clears their "Notifications are blocked"
+                    // banner and lets the real order toasts through.
+                    web.CoreWebView2.PermissionRequested += OnPanePermission;
                     web.CoreWebView2.Navigate(url);
                 }
                 catch
@@ -359,6 +357,19 @@ namespace InWallzTill
                     // other pane (and the till) keep working.
                 }
             }
+        }
+
+        // Auto-allow a partner dashboard's notification permission (and nothing
+        // else), so it stops showing "Notifications are blocked" and its real
+        // new-order notifications fire — which is how Ownly signals new orders.
+        private void OnPanePermission(object sender, CoreWebView2PermissionRequestedEventArgs e)
+        {
+            try
+            {
+                if (e.PermissionKind == CoreWebView2PermissionKind.Notifications)
+                    e.State = CoreWebView2PermissionState.Allow;
+            }
+            catch { }
         }
 
         // The hook injected into each partner page. When the page prints (staff tap
@@ -378,15 +389,46 @@ namespace InWallzTill
                 "})();";
         }
 
-        // A captured printout from a sidebar pane — forward it verbatim to the till
-        // page, which calls the authenticated ingest endpoint and shows the result.
+        // The new-order watcher injected into each partner page. It runs even while
+        // the pane is hidden in the background. When the dashboard signals a new
+        // order — by playing its ring (the call fires even if the audio is muted),
+        // raising a notification, or putting a count in the tab title — it posts
+        // 'online-alert' to the shell, which rings the till. Throttled so a looping
+        // ring doesn't spam. Signal tuning (which of these Swiggy/Zomato actually
+        // use) is finalised against a real order on a live partner login.
+        private static string AlertScript(string platform)
+        {
+            return
+                "(function(){" +
+                "if(window.__inwallzAlert){return;}window.__inwallzAlert=true;" +
+                "var P='" + platform + "';var last=0;" +
+                // Arm only a few seconds after the page loads, so a login / startup
+                // notification (e.g. the 'enable notifications' prompt) does not ring.
+                // A real order always arrives long after the dashboard is up, so this
+                // never swallows a genuine one.
+                "var armed=false;setTimeout(function(){armed=true;},10000);" +
+                "function ring(via){try{if(!armed)return;var n=Date.now();if(n-last<2500)return;last=n;" +
+                "if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage({type:'online-alert',platform:P,via:via});}}catch(e){}}" +
+                "try{var mp=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){try{ring('audio');}catch(e){}return mp.apply(this,arguments);};}catch(e){}" +
+                "try{if(window.AudioBufferSourceNode){var st=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(){try{ring('webaudio');}catch(e){}return st.apply(this,arguments);};}}catch(e){}" +
+                "try{var ON=window.Notification;if(ON){var NN=function(a,b){try{ring('notify');}catch(e){}return new ON(a,b);};NN.permission=ON.permission;NN.requestPermission=function(){return ON.requestPermission.apply(ON,arguments);};window.Notification=NN;}}catch(e){}" +
+                "try{var seen=document.title;var fire=function(){var t=document.title||'';if(t!==seen){seen=t;if(/\\(\\d+\\)|new order/i.test(t))ring('title');}};var mo=new MutationObserver(fire);var w=function(){var el=document.querySelector('title');if(el){mo.observe(el,{childList:true});}else{setTimeout(w,1500);}};w();}catch(e){}" +
+                "})();";
+        }
+
+        // Messages from a partner pane, forwarded verbatim to the till page:
+        //  - 'online-capture' : a printed order, which the till page ingests.
+        //  - 'online-alert'   : a new-order signal from the watcher, which the till
+        //                       page turns into the looping alarm + banner. These
+        //                       fire even while the pane is hidden in the background.
         private void OnPaneMessage(object sender, CoreWebView2WebMessageReceivedEventArgs args)
         {
             string json;
             try { json = args.WebMessageAsJson; }
             catch { return; }
             if (string.IsNullOrEmpty(json)) return;
-            if (json.IndexOf("online-capture", StringComparison.OrdinalIgnoreCase) < 0) return;
+            if (json.IndexOf("online-capture", StringComparison.OrdinalIgnoreCase) < 0
+                && json.IndexOf("online-alert", StringComparison.OrdinalIgnoreCase) < 0) return;
 
             try
             {

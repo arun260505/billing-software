@@ -508,6 +508,41 @@ function doSettleTable(req, res) {
 
 };
 
+// POST /api/orders/tables/:tableId/bill — Anandhi two-step billing, PRINT step.
+// Finalise the per-bill charges + total and mark the table "Billing" (shown as
+// "Billed") WITHOUT taking payment or freeing it. Settlement is the separate
+// settleTable call. Same waiter permission gate as settling.
+exports.billTable = (req, res) => {
+    const finishBill = () => doBillTable(req, res);
+    if (req.user.role === "waiter") {
+        return printerSettingModel.getPrinterSetting(req.user.restaurant_id, (err, data) => {
+            if (err) return error(res, err.message, 500);
+            if (!Number(data?.setting?.waiter_can_print_bill)) {
+                return error(res, "Waiter billing is turned off. Send the bill to the cashier.", 403);
+            }
+            finishBill();
+        });
+    }
+    return finishBill();
+};
+
+function doBillTable(req, res) {
+
+    // Per-bill charges the cashier picked — resolved server-side (see settle).
+    const charges = Array.isArray(req.body.charges) ? req.body.charges : [];
+
+    orderModel.billTable(
+        req.params.tableId,
+        req.user.restaurant_id,
+        charges,
+        (err, result) => {
+            if (err) return error(res, err.message, 400);
+            return success(res, "Table billed.", result || null);
+        }
+    );
+
+}
+
 // ============================ Bills (cashier) ============================
 
 // GET /api/orders/bills/today — today's settled bills for the Bills screen

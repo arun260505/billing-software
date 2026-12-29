@@ -71,6 +71,28 @@ const getSummary = (restaurantId, today, callback) => {
              AND deleted_at IS NULL
              AND payment_status='Paid') AS month_sales,
 
+            -- Online orders (Swiggy/Zomato/Ownly) for the open business day. They
+            -- are counted in their OWN bucket — NOT cash/card/UPI (they write no
+            -- payment row). deliveries = how many online orders; online_sales =
+            -- their money (the platform's own printed totals).
+            (SELECT COUNT(*) FROM orders
+             WHERE restaurant_id = ? AND created_at >= ${openWin}
+               AND deleted_at IS NULL
+               AND order_status <> 'Cancelled'
+               AND source IN ('Swiggy','Zomato','Ownly')) AS deliveries,
+
+            (SELECT IFNULL(SUM(grand_total),0) FROM orders
+             WHERE restaurant_id = ? AND created_at >= ${openWin}
+               AND deleted_at IS NULL
+               AND order_status <> 'Cancelled'
+               AND payment_status='Paid'
+               AND source IN ('Swiggy','Zomato','Ownly')) AS online_sales,
+
+            -- The shop's enabled order channels (CSV). The dashboard shows the
+            -- Online Sales / Deliveries tiles ONLY when this contains an online
+            -- platform, so shops that don't use online never see those tiles.
+            (SELECT order_channels FROM printer_settings WHERE restaurant_id = ? LIMIT 1) AS order_channels,
+
             -- Occupied tables are DERIVED from active orders, not dining_tables.status.
             -- A table's status is only synced cloud->till (down), so the till's live
             -- "Occupied" never reaches the cloud and the cloud dashboard always read

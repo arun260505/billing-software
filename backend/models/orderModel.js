@@ -1014,6 +1014,75 @@ const settleTable = (tableId, restaurantId, payments, employeeId, finalTotal, ch
 
 };
 
+// Anandhi two-step billing — the PRINT step. Finalise the per-bill charges and
+// the table's total, mark the table "Billing" (shown as "Billed" to staff) and
+// hand back the bill number + total to print — WITHOUT taking payment or freeing
+// the table. Re-runnable: applyBillCharges clears before it re-applies, so a
+// reprint (e.g. after adding an item) never stacks charges. Settlement stays a
+// separate step (settleTable) that records payment and frees the table.
+const billTable = (tableId, restaurantId, charges, callback) => {
+
+    // Same served-gate as settling: a bill can't print with unserved items.
+    db.query(
+        `SELECT COUNT(*) AS unserved
+         FROM order_items oi
+         INNER JOIN orders o ON oi.order_id = o.id
+         WHERE o.table_id=? AND o.restaurant_id=?
+           AND o.order_status IN ('Pending','Preparing','Ready','Served')
+           AND oi.served = 0`,
+        [tableId, restaurantId],
+        (err, rows) => {
+            if (err) return callback(err);
+            if (rows[0] && Number(rows[0].unserved) > 0) {
+                return callback(new Error(
+                    `Cannot print the bill: ${Number(rows[0].unserved)} item(s) not yet served. ` +
+                    `Mark all items as served before billing.`
+                ));
+            }
+
+            db.query(
+                `SELECT id, order_number, subtotal, discount, tax, service_charge, charges_total, grand_total FROM orders
+                 WHERE table_id=? AND restaurant_id=?
+                   AND order_status IN ('Pending','Preparing','Ready','Served')
+                 ORDER BY id`,
+                [tableId, restaurantId],
+                (err, orders) => {
+                    if (err) return callback(err);
+                    if (!orders || orders.length === 0) {
+                        return callback(new Error("This table has no open items to bill."));
+                    }
+
+                    // Pin the bill charges onto orders[0] and recompute totals,
+                    // exactly as a settle would — so the printed total is the
+                    // authoritative one the later settle will collect.
+                    applyBillCharges(orders, restaurantId, charges, (err) => {
+                        if (err) return callback(err);
+
+                        const billTotal = money(
+                            orders.reduce((s, o) => s + Number(o.grand_total || 0), 0)
+                        );
+
+                        db.query(
+                            "UPDATE dining_tables SET status='Billing', current_bill=? WHERE id=? AND restaurant_id=?",
+                            [billTotal, tableId, restaurantId],
+                            (err) => {
+                                if (err) return callback(err);
+                                callback(null, {
+                                    order_id: orders[0].id,
+                                    order_number: orders[0].order_number,
+                                    order_count: orders.length,
+                                    grand_total: billTotal
+                                });
+                            }
+                        );
+                    });
+                }
+            );
+        }
+    );
+
+};
+
 /*
 | Fix the per-bill charges the cashier picked onto ONE order and recompute its
 | grand_total — the counter / takeaway equivalent of what settleTable does for a
@@ -1338,6 +1407,7 @@ const getTodaysBills = (restaurantId, callback) => {
             o.id,
             o.order_number,
             o.order_type,
+            o.source,
             o.no_kitchen,
             o.item_edited,
             -- Cancelled bills are listed alongside settled ones. A cancelled
@@ -1758,6 +1828,7 @@ module.exports = {
     suggestCustomersByPhone,
     getTableActiveItems,
     settleTable,
+    billTable,
     setOrderCharges,
     markServed,
     markTableServed,

@@ -8,13 +8,43 @@ function normName(s) {
   return String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-// Canonical platform label stored in orders.source ("Swiggy" | "Zomato"), to
-// match the values that column was designed for (see server.js orders.source).
+// Canonical platform label stored in orders.source ("Swiggy" | "Zomato" |
+// "Ownly"), to match the values that column was designed for (server.js
+// orders.source).
 function platformLabel(platform) {
   const p = String(platform || "").toLowerCase();
   if (p === "swiggy") return "Swiggy";
   if (p === "zomato") return "Zomato";
+  if (p === "ownly") return "Ownly";
   return null;
+}
+
+// Soft-match the printed items to this shop's menu BY NAME (normalised), so an
+// item's sales roll up under the right menu line in reports (e.g. "Idly (2 Pcs)"
+// via Zomato adds to the Idly count). We do NOT use the shop's price — the
+// platform's printed price/total is kept, because Swiggy/Zomato/counter rates
+// differ. An item whose name doesn't match any menu line is NOT dropped and NOT
+// refused: it comes back in `unmatched` so it can still be recorded (by printed
+// name + amount) and still counts in Online sales.
+//   parsedItems: [{ name, qty, price, lineTotal }]  (from onlineOrderParser)
+//   menuRows:    [{ id, name }]                      (this shop's menu_items)
+//   -> { matched:  [{ menu_item_id, quantity, price, total, name }],
+//        unmatched:[{ name, quantity, price, total }] }
+function matchToMenu(parsedItems, menuRows) {
+  const byName = new Map(
+    (menuRows || []).map((r) => [normName(r.name), Number(r.id)])
+  );
+  const matched = [];
+  const unmatched = [];
+  for (const it of parsedItems || []) {
+    const quantity = Math.max(1, Number(it.qty) || 1);
+    const price = Number(it.price) || 0;
+    const total = it.lineTotal != null ? Number(it.lineTotal) : Number((quantity * price).toFixed(2));
+    const id = byName.get(normName(it.name));
+    if (id) matched.push({ menu_item_id: id, quantity, price, total, name: it.name });
+    else unmatched.push({ name: it.name, quantity, price, total });
+  }
+  return { matched, unmatched };
 }
 
 // Match parsed items against mapping rows.
@@ -35,4 +65,4 @@ function matchItems(parsedItems, mapRows) {
   return { mapped, unmapped };
 }
 
-module.exports = { normName, platformLabel, matchItems };
+module.exports = { normName, platformLabel, matchItems, matchToMenu };

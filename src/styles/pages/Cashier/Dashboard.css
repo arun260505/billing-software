@@ -360,20 +360,47 @@
    logo is drawn in currentColor, so it inherits the chip's text colour: brand
    colour at rest, white when the chip is open (selected). */
 .cashier-app .pos-partner-logo { display: block; }
+/* Ownly ships only a wordmark, so its chip shows the name as tinted text. */
+.cashier-app .pos-partner-wordmark { display: block; font-weight: 800; font-size: 15px; letter-spacing: .2px; line-height: 1; }
 .cashier-app .pos-tchip.ch-swiggy { border-color: #fc8019; background: #fff7ed; }
 .cashier-app .pos-tchip.ch-swiggy .pos-tchip-name { color: #fc8019; }
 .cashier-app .pos-tchip.ch-swiggy .pos-tchip-state { color: #c2410c; }
 .cashier-app .pos-tchip.ch-zomato { border-color: #e23744; background: #fef2f2; }
 .cashier-app .pos-tchip.ch-zomato .pos-tchip-name { color: #e23744; }
 .cashier-app .pos-tchip.ch-zomato .pos-tchip-state { color: #b91c1c; }
+.cashier-app .pos-tchip.ch-ownly { border-color: #ff297d; background: #fff1f6; }
+.cashier-app .pos-tchip.ch-ownly .pos-tchip-name { color: #ff297d; }
+.cashier-app .pos-tchip.ch-ownly .pos-tchip-state { color: #c81e63; }
 /* Open (selected): fill with the brand colour, logo + label go white. The double
    class matches the base .sel.sel specificity; coming later in the file, it wins. */
 .cashier-app .pos-tchip.ch-swiggy.sel.sel { border-color: #d96b10; background: #fc8019; box-shadow: 0 2px 8px rgba(252,128,25,.4); }
 .cashier-app .pos-tchip.ch-zomato.sel.sel { border-color: #c01f2f; background: #e23744; box-shadow: 0 2px 8px rgba(226,55,68,.4); }
+.cashier-app .pos-tchip.ch-ownly.sel.sel { border-color: #d81b67; background: #ff297d; box-shadow: 0 2px 8px rgba(255,41,125,.4); }
 .cashier-app .pos-tchip.ch-swiggy.sel.sel .pos-tchip-name,
 .cashier-app .pos-tchip.ch-swiggy.sel.sel .pos-tchip-state,
 .cashier-app .pos-tchip.ch-zomato.sel.sel .pos-tchip-name,
-.cashier-app .pos-tchip.ch-zomato.sel.sel .pos-tchip-state { color: #fff; }
+.cashier-app .pos-tchip.ch-zomato.sel.sel .pos-tchip-state,
+.cashier-app .pos-tchip.ch-ownly.sel.sel .pos-tchip-name,
+.cashier-app .pos-tchip.ch-ownly.sel.sel .pos-tchip-state { color: #fff; }
+
+/* While a partner dashboard is open, only that chip stays lit. Counter, Bill
+   Only and the OTHER partner dim to show they're inactive — but the TABLE chips
+   keep their colours so free/occupied availability stays readable at a glance. */
+.cashier-app .pos-tables.partner-open .pos-tchip.counter,
+.cashier-app .pos-tables.partner-open .pos-tchip.billonly,
+.cashier-app .pos-tables.partner-open .pos-tchip.channel:not(.sel) { opacity: .4; filter: grayscale(0.35); }
+
+/* A platform with a new order waiting glows + pulses until it's opened/silenced.
+   Overrides the partner-open dimming so a waiting chip is never greyed out. */
+.cashier-app .pos-tchip.channel.waiting,
+.cashier-app .pos-tables.partner-open .pos-tchip.channel.waiting {
+    opacity: 1; filter: none;
+    animation: pos-chip-waiting 0.9s ease-in-out infinite;
+}
+@keyframes pos-chip-waiting {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.0); transform: translateY(0); }
+    50%      { box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.55); transform: translateY(-1px); }
+}
 
 /* Phone order — required customer-number field under the bill header. */
 .cashier-app .pos-phone-field { display: flex; flex-direction: column; gap: 5px; padding: 10px 14px; background: #eff6ff; border-bottom: 1px solid #dbeafe; }

@@ -15,7 +15,7 @@
 const db = require("../config/db");
 // Pure matching helpers live in a DB-free util so they can be unit-tested
 // without opening a connection pool. Re-exported below for existing callers.
-const { normName, platformLabel, matchItems } = require("../utils/onlineItemMatch");
+const { normName, platformLabel, matchItems, matchToMenu } = require("../utils/onlineItemMatch");
 
 // ── item map CRUD (tenant-scoped) ────────────────────────────────────────────
 
@@ -100,6 +100,7 @@ module.exports = {
   normName,
   platformLabel,
   matchItems,
+  matchToMenu,
   getMappings,
   upsertMapping,
   deleteMapping,

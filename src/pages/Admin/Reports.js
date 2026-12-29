@@ -398,6 +398,52 @@ function OrderTypeCard({ orderTypes, span = 4 }) {
     );
 }
 
+/* ─────────────────── online channels card ────────────────────── */
+
+const ONLINE_COLORS = { Swiggy: "#fc8019", Zomato: "#e23744", Ownly: "#ff297d" };
+
+// Each online platform (Swiggy / Zomato / Ownly) on its own line — orders + the
+// platform's own sales — so they read individually, not lumped into "Delivery".
+function OnlineChannelsCard({ channels, span = 6 }) {
+    const rows = (channels || []).filter((r) => r.orders > 0);
+    const totalOrders = rows.reduce((s, r) => s + r.orders, 0);
+    const totalSales = rows.reduce((s, r) => s + Number(r.sales || 0), 0);
+
+    return (
+        <div className={`rp-card rp-span-${span}`}>
+            <div className="rp-card-head">
+                <div>
+                    <h3 className="rp-card-title">Online Channels</h3>
+                    <p className="rp-card-sub">Swiggy / Zomato / Ownly — orders &amp; sales</p>
+                </div>
+            </div>
+
+            {rows.length === 0 ? (
+                <div className="rp-state empty">
+                    <div className="rp-state-icon"><FaInbox /></div>
+                    <h3>No online orders</h3>
+                    <p>No Swiggy / Zomato / Ownly orders in this range.</p>
+                </div>
+            ) : (
+                <div className="rp-legend">
+                    {rows.map((r) => (
+                        <div className="rp-legend-row" key={r.source}>
+                            <span className="rp-dot" style={{ background: ONLINE_COLORS[r.source] || "#94A3B8" }} />
+                            <span className="rp-legend-name">{r.source}</span>
+                            <span className="rp-legend-meta"><b>{r.orders}</b> orders · <b>{inr(r.sales)}</b></span>
+                        </div>
+                    ))}
+                    <div className="rp-legend-row" style={{ marginTop: 6, fontWeight: 700 }}>
+                        <span className="rp-dot" style={{ background: "#0f172a" }} />
+                        <span className="rp-legend-name">Total online</span>
+                        <span className="rp-legend-meta"><b>{totalOrders}</b> orders · <b>{inr(totalSales)}</b></span>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
 /* ─────────────────── payment summary card ────────────────────── */
 
 function PaymentSummaryCard({ payments, span = 7 }) {
@@ -1492,7 +1538,11 @@ function Reports({
             ["low", 12]
         ];
 
-    const layout = tab === "overview" ? OVERVIEW_LAYOUT : (TAB_LAYOUTS[tab] || []);
+    const baseLayout = tab === "overview" ? OVERVIEW_LAYOUT : (TAB_LAYOUTS[tab] || []);
+    // Show the Online Channels card only when the shop actually had online orders
+    // in the range — so shops that don't use online never see an empty card.
+    const hasOnline = (data?.online_channels || []).some((c) => c.orders > 0);
+    const layout = hasOnline ? [...baseLayout, ["online", 6]] : baseLayout;
 
     // Only called once report data has loaded.
     const renderCard = (key, span) => {
@@ -1501,6 +1551,8 @@ function Reports({
                 return <SalesOverviewCard key={key} series={data.sales_series} span={span} />;
             case "orderTypes":
                 return <OrderTypeCard key={key} orderTypes={data.order_types} span={span} />;
+            case "online":
+                return <OnlineChannelsCard key={key} channels={data.online_channels} span={span} />;
             case "payments":
                 return <PaymentSummaryCard key={key} payments={data.payments} span={span} />;
             case "items":

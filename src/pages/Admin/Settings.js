@@ -28,8 +28,10 @@ const TABS = [
     { key: "staff", label: "Staff & Permissions" },
     { key: "security", label: "Security" },
     { key: "printers", label: "Printers & Kitchen" },
-    { key: "order-number-format", label: "Order Number Format" },
-    { key: "online-items", label: "Online Items" }
+    { key: "order-number-format", label: "Order Number Format" }
+    // "Online Items" mapping tab retired: online orders now record the printout's
+    // own item name + amount (soft name-matched to the menu for report roll-up),
+    // so there is nothing to map by hand.
 ];
 
 const CURRENCIES = [
@@ -84,6 +86,10 @@ function TabRestaurant() {
     };
 
     const dirty = JSON.stringify(data) !== JSON.stringify(saved);
+
+    // Anandhi Bhavan only: the GPay number shown on the WhatsApp bill for a Phone
+    // order. Hidden for every other shop (the flow is Anandhi-only).
+    const isAnandhiShop = /anandhi\s+bhavan/i.test(data?.shop_name || data?.restaurant_name || "");
 
     const handleSave = async () => {
         setSaving(true);
@@ -178,6 +184,12 @@ function TabRestaurant() {
                     <label>Invoice Footer</label>
                     <input type="text" value={data?.invoice_footer || ""} onChange={(e) => update("invoice_footer", e.target.value)} placeholder="Thank you! Visit again." />
                 </div>
+                {isAnandhiShop && (
+                    <div className="set-field">
+                        <label>GPay / UPI Number (phone-order WhatsApp bill)</label>
+                        <input type="text" inputMode="numeric" value={data?.gpay_number || ""} onChange={(e) => update("gpay_number", e.target.value.replace(/[^\d]/g, "").slice(0, 20))} placeholder="e.g. 9003059533" />
+                    </div>
+                )}
             </div>
 
             <div className="set-field">
@@ -1752,8 +1764,8 @@ function Settings() {
         staff: <TabStaffPermissions />,
         security: <TabSecurity />,
         printers: <TabPrintersKitchen />,
-        "order-number-format": <TabOrderNumberFormat />,
-        "online-items": <TabOnlineItems />
+        "order-number-format": <TabOrderNumberFormat />
+        // "online-items": <TabOnlineItems /> — retired (see TABS above).
     };
 
     return (

@@ -211,6 +211,19 @@ const getOverview = async ({ restaurantId, from, to, businessType }) => {
         GROUP BY o.order_type
     `;
 
+    // Online channels broken out individually (Swiggy / Zomato / Ownly), so the
+    // report shows each platform's order count + sales on its own — not lumped
+    // into "Delivery". Sales = the platform's own printed totals (paid).
+    const onlineSourcesSql = `
+        SELECT
+            o.source,
+            COUNT(*) AS orders,
+            IFNULL(SUM(CASE WHEN o.payment_status = 'Paid' THEN o.grand_total END), 0) AS sales
+        FROM orders o
+        WHERE ${rangeFilter} AND o.source IN ('Swiggy','Zomato','Ownly')
+        GROUP BY o.source
+    `;
+
     const paymentMethodsSql = `
         SELECT
             p.payment_method,
@@ -401,7 +414,7 @@ const getOverview = async ({ restaurantId, from, to, businessType }) => {
         methodRows, pendingRows, topItemRows, lowItemRows, peakRows,
         kitchenOrderRows, kitchenCountRows, staffRows, tableRows,
         chargeConfigRows, settingsRows, comparisonRows, hourlyRows,
-        deliveryRows
+        deliveryRows, onlineSourceRows
     ] = await Promise.all([
         q(kpisSql, [restaurantId, from, to]),
         q(cancelledSql, [restaurantId, from, to]),
@@ -421,7 +434,8 @@ const getOverview = async ({ restaurantId, from, to, businessType }) => {
         q(settingsSql, [restaurantId]),
         q(comparisonKpisSql, [restaurantId, prevFrom, prevTo]),
         q(hourlySql, [restaurantId, from, to]),
-        q(deliveryChargesSql, [restaurantId, from, to])
+        q(deliveryChargesSql, [restaurantId, from, to]),
+        q(onlineSourcesSql, [restaurantId, from, to])
     ]);
 
     // Fill missing calendar days so the trend chart never shows gaps.
@@ -541,6 +555,12 @@ const getOverview = async ({ restaurantId, from, to, businessType }) => {
         sales_series: salesSeries,
         order_types: orderTypeRows.map((r) => ({
             order_type: r.order_type,
+            orders: num(r.orders),
+            sales: num(r.sales)
+        })),
+        // Each online platform on its own line (Swiggy / Zomato / Ownly).
+        online_channels: onlineSourceRows.map((r) => ({
+            source: r.source,
             orders: num(r.orders),
             sales: num(r.sales)
         })),

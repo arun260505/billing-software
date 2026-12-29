@@ -3,7 +3,7 @@ import authService from "../../services/authService";
 import { getTables, updateTableStatus } from "../../services/tableService";
 import "../../styles/pages/Cashier/Dashboard.css";
 import { getCategories, getItemsByCategory, getAllItems } from "../../services/menuService";
-import { createOrder, getRunningOrders, getOrderDetails, getTableItems, settleTable, markItemServed, cancelItem, setItemQuantity, addBillItem, updateOrder, cancelOrder, getTodaysOrderCount, getBill, addItemToOrder, rebillOrder, getTodaysBills, suggestCustomersByPhone } from "../../services/orderService";
+import { createOrder, getRunningOrders, getOrderDetails, getTableItems, settleTable, billTable, markItemServed, cancelItem, setItemQuantity, addBillItem, updateOrder, cancelOrder, getTodaysOrderCount, getBill, addItemToOrder, rebillOrder, getTodaysBills, suggestCustomersByPhone } from "../../services/orderService";
 import RunningOrders from "../../components/Waiter/RunningOrders";
 import CategoryTabs from "../../components/Waiter/CategoryTabs";
 import MenuCard from "../../components/Waiter/MenuCard";
@@ -23,6 +23,7 @@ import { isBillOnlyDefault } from "../../utils/counterMode";
 import {
     buildBillMessage,
     billFromSaved,
+    billFromPrintedOrder,
     whatsappNumber,
     whatsappUrl,
     openWhatsApp,
@@ -69,6 +70,12 @@ const PartnerLogo = ({ platform }) => {
             </svg>
         );
     }
+    if (platform === "ownly") {
+        // Ownly ships only a multi-path wordmark (ownly.food), so we render the name
+        // as a tinted wordmark rather than a wrong icon. currentColor tints it like
+        // the others (brand pink on the chip, white when the chip is open).
+        return <span className="pos-partner-wordmark" aria-hidden="true">Ownly</span>;
+    }
     return null;
 };
 
@@ -93,6 +100,9 @@ function Dashboard() {
     // Which partner dashboard (swiggy/zomato) the native till shell is currently
     // showing below the table bar, so its chip reads as selected. null = none open.
     const [activeOnlinePlatform, setActiveOnlinePlatform] = useState(null);
+    // The platform (if any) with a new order waiting — its chip glows until the
+    // cashier opens/silences it. Driven by OnlineOrderBridge's alarm.
+    const [waitingPlatform, setWaitingPlatform] = useState(null);
     // Customer phone for a PHONE order (required; printed bold on the bill) and an
     // optional customer name below it. A returning number auto-fills the name.
     const [customerPhone, setCustomerPhone] = useState("");
@@ -186,7 +196,7 @@ function Dashboard() {
     // Web/App choice (Settings → Bills & WhatsApp). Bills → correct & reprint can
     // send the same bill on WhatsApp. This till's own Web/App override is set on
     // the Printer screen and stored per-PC (read live via getWhatsAppOverride).
-    const [waSettings, setWaSettings] = useState({ whatsapp_template: "", shop_mobile: "", whatsapp_via: "web" });
+    const [waSettings, setWaSettings] = useState({ whatsapp_template: "", shop_mobile: "", whatsapp_via: "web", gpay_number: "" });
     // Tap-to-add menu cards (Admin → Settings, per restaurant): no +/− on the card,
     // tap to add, change quantity in the cart. Lives in `settings`, read via
     // getRestaurant below. Off unless the owner turned it on (e.g. Tasty Travel).
@@ -224,7 +234,8 @@ function Dashboard() {
             setWaSettings({
                 whatsapp_template: s.whatsapp_template || "",
                 shop_mobile: s.shop_mobile || "",
-                whatsapp_via: s.whatsapp_via === "app" ? "app" : "web"
+                whatsapp_via: s.whatsapp_via === "app" ? "app" : "web",
+                gpay_number: s.gpay_number || ""
             });
             setMenuTapToAdd(Number(s.menu_tap_to_add) === 1);
         } catch (e) {
@@ -845,20 +856,52 @@ function Dashboard() {
             if (activeOnlinePlatform === key) { hideOnlineShell(); return; }  // toggle off
             const platforms = onlineChannels
                 .map((c) => String(c.key).toLowerCase())
-                .filter((k) => k === "swiggy" || k === "zomato");
-            let top = 150;
+                .filter((k) => k === "swiggy" || k === "zomato" || k === "ownly");
+            // Split at the TOP of the billing area (.pos-body) — it sits just below
+            // the full table bar, so the header + every chip stay fully visible and
+            // can never be clipped. Send it in PHYSICAL pixels (× devicePixelRatio):
+            // the shell's SplitContainer works in physical px and the control's
+            // DeviceDpi is unreliable there. Fall back to the table bar, then 190.
+            let top = 190;
             try {
-                const el = document.querySelector(".pos-body");
-                if (el) top = Math.round(el.getBoundingClientRect().top);
+                const dpr = window.devicePixelRatio || 1;
+                const body = document.querySelector(".pos-body");
+                const bar = document.querySelector(".pos-tablebar");
+                if (body) top = Math.round(body.getBoundingClientRect().top * dpr);
+                else if (bar) top = Math.round(bar.getBoundingClientRect().bottom * dpr);
             } catch (e) { /* use the fallback */ }
             window.chrome.webview.postMessage({ type: "online-show", platforms, active: key, top });
             setActiveOnlinePlatform(key);
+            // Opening a partner view silences any new-order alarm for it
+            // (stop-on-open), whether reached from the banner or this chip.
+            try { window.dispatchEvent(new CustomEvent("inwallz-partner-opened", { detail: { platform: key } })); } catch (e) { /* noop */ }
             return;
         }
         // Plain browser: manual online billing for this platform.
         if (!onlineOpen) await handleOnlineGroup(onlineChannels);
         pickOnline(key);
     };
+    // Keep the latest handler reachable from the alarm's "Open" custom event
+    // without re-subscribing the listener on every render.
+    const handlePartnerChipRef = useRef(null);
+    handlePartnerChipRef.current = handlePartnerChip;
+
+    // The new-order alarm banner (OnlineOrderBridge) asks us to open a partner.
+    useEffect(() => {
+        const onOpen = (e) => {
+            const platform = e && e.detail && e.detail.platform;
+            if (platform && handlePartnerChipRef.current) handlePartnerChipRef.current(platform);
+        };
+        window.addEventListener("inwallz-open-partner", onOpen);
+        return () => window.removeEventListener("inwallz-open-partner", onOpen);
+    }, []);
+
+    // Glow the chip of a platform that has a new order waiting (alarm ringing).
+    useEffect(() => {
+        const onWaiting = (e) => setWaitingPlatform((e && e.detail && e.detail.platform) || null);
+        window.addEventListener("inwallz-order-waiting", onWaiting);
+        return () => window.removeEventListener("inwallz-order-waiting", onWaiting);
+    }, []);
 
     // The channel tag ("source") and order_type for whatever is selected right now.
     // A table is dine-in (or a parcel table → Takeaway); a picked channel uses its
@@ -1354,6 +1397,39 @@ function Dashboard() {
         return true;
     };
 
+    // Anandhi PHONE orders only: when the bill is confirmed, open WhatsApp on the
+    // customer's number with the bill (titled with the shop name) + the shop's GPay
+    // number so they can pay. Passed to BillModal as onWhatsApp, so it fires on the
+    // Confirm click BEFORE printing — the browser only allows a pop-up straight off
+    // a click, and this way it never fights the print. The bill still prints as
+    // usual. A counter / pickup bill never triggers it (source check below), and no
+    // valid number just means no message — the bill prints regardless.
+    const sendPhoneOrderWhatsApp = (printedOrder) => {
+        if (!printedOrder || printedOrder.source !== "Phone") return;
+        const phone = whatsappNumber(printedOrder.customer_phone);
+        if (!phone) return;
+        const bill = billFromPrintedOrder({
+            order_number: printedOrder.order_number,
+            customer_name: printedOrder.customer_name,
+            date: currentDate,
+            time: currentTime,
+            items: printedOrder.items,
+            subtotal: printedOrder.subtotal,
+            discount: printedOrder.discount,
+            taxLines: printedOrder.taxLines,
+            charges: printedOrder.charges,
+            grand_total: printedOrder.grand_total ?? printedOrder.total,
+            payment_method: printedOrder.payment_method
+        });
+        let text = buildBillMessage(bill, shopForMessage(), waSettings.whatsapp_template);
+        // A phone/delivery customer ordered, they didn't visit — reword the default
+        // greeting for this message only (the salon's own default is untouched).
+        text = text.replace(/visiting us/i, "ordering with us");
+        const gpay = String(waSettings.gpay_number || "").trim();
+        if (gpay) text += `\n\n*Pay via GPay / UPI:* ${gpay}`;
+        openWhatsApp(whatsappUrl(phone, text, waVia), waVia);
+    };
+
     // Save the corrected totals (syncing the recorded payment), then hand the bill
     // over: print, WhatsApp, or both. Always the same order number (rebill reuses
     // the order) — it never creates a new bill.
@@ -1586,6 +1662,108 @@ function Dashboard() {
         }
     };
 
+    // ── Anandhi two-step table billing ───────────────────────────────
+    // Step 1 — PRINT: print the customer bill AND mark the table "Billed"
+    // (status Billing) on the server, WITHOUT taking payment or freeing it. The
+    // table stays occupied so the waiter can walk away without having to know how
+    // the customer will pay. Re-runnable: adding an item then printing again
+    // reprints the full, updated bill (the backend re-applies charges cleanly).
+    const printTableBill = async (selectedCharges = []) => {
+        const table = tableBillTarget;
+        if (!table) return;
+        setTableBillBusy(true);
+
+        const items = tableBillItems;
+        const sub = roundMoney(items.reduce((s, i) => s + Number(i.price) * Number(i.quantity), 0));
+        const {
+            tax: gstAmt,
+            service_charge: svc,
+            charge_lines: resolvedCharges,
+            grand_total: total
+        } = billTotals(sub, [...autoChargesFor(charges, "Dine-In"), ...selectedCharges]);
+
+        const tableOrder = runningOrders.find((o) => Number(o.table_id) === Number(table.id));
+        const billedByWaiter = tableOrder && tableOrder.employee_role === "waiter" ? tableOrder.employee_name : null;
+        const billedByCashier = billedByWaiter ? null : (tableOrder && tableOrder.employee_name) || cashierName;
+
+        try {
+            // Server finalises the charges + total and flips the table to Billing;
+            // it hands back the real bill number so a reprint keeps the same one.
+            const res = await billTable(table.id, selectedCharges);
+            const billNumber = res?.data?.data?.order_number || `Table ${table.table_number}`;
+
+            printBillNow({
+                order: {
+                    order_number: billNumber,
+                    tableName: `Table ${table.table_number}`,
+                    table_number: table.table_number,
+                    items,
+                    subtotal: sub,
+                    tax: gstAmt,
+                    service_charge: svc,
+                    charges: resolvedCharges,
+                    grand_total: total,
+                    waiter_name: billedByWaiter || undefined,
+                    cashier_name: billedByCashier || undefined,
+                    date: currentDate,
+                    time: currentTime
+                    // No payment_method: the customer has not chosen yet — that
+                    // happens at Settle. The Anandhi bill omits the payment line.
+                },
+                restaurant: restaurantInfo || {},
+                format: billFormat || {}
+            });
+
+            // Keep the modal open on the now-Billed table; refresh so the tables
+            // bar shows "Billed" and the item list reflects any just-finalised state.
+            await loadTables();
+            await loadRunningOrders();
+            await loadTableBillItems(table.id);
+        } catch (e) {
+            alert(e.response?.data?.message || e.friendlyMessage || "Could not print the bill.");
+        } finally {
+            setTableBillBusy(false);
+        }
+    };
+
+    // Step 2 — SETTLE: record the payment (cash / UPI / split, including any
+    // extra added after printing) and free the table. NO print here — the bill
+    // was already handed over at the print step. A lost reply is treated as a
+    // possible success: if the table is now free, the settle went through.
+    const settleTablePaid = async (payments, finalTotal, selectedCharges = []) => {
+        const table = tableBillTarget;
+        if (!table) return;
+        setTableBillBusy(true);
+
+        const paymentList = Array.isArray(payments) ? payments : [{ method: payments, amount: finalTotal }];
+        const closeAndRefresh = async () => {
+            setShowTableBill(false);
+            setTableBillTarget(null);
+            setTableBillItems([]);
+            setSelectedTable(null);
+            await loadTables();
+            await loadRunningOrders();
+            await loadTodaysOrderCount();
+        };
+
+        try {
+            await settleTable(table.id, paymentList, finalTotal, selectedCharges);
+            await closeAndRefresh();
+        } catch (e) {
+            if (!e.response) {
+                try {
+                    const fresh = await getTables();
+                    const t2 = (fresh.data || []).find((x) => Number(x.id) === Number(table.id));
+                    const freed = t2 && !["OCCUPIED", "BILLING"].includes(String(t2.status || "").toUpperCase());
+                    if (freed) { await closeAndRefresh(); return; }
+                } catch { /* fall through to the error */ }
+            }
+            alert(e.response?.data?.message || e.friendlyMessage || "Could not settle the table.");
+        } finally {
+            setTableBillBusy(false);
+        }
+    };
+
     // ── UI computed values ──────────────────────────────────────────
     // Billing-only shop: no "Send to Kitchen" step; a table order is just Saved.
     const noKitchen = isNoKitchenMode(printerMode);
@@ -1703,10 +1881,10 @@ function Dashboard() {
                 {(tableArrows.left || tableArrows.right) && (
                     <button className="pos-tables-arrow" onClick={() => scrollTables(-1)} disabled={!tableArrows.left} aria-label="Scroll tables left">‹</button>
                 )}
-                <div className="pos-tables" ref={tablesRef} onScroll={updateTableArrows}>
+                <div className={`pos-tables${activeOnlinePlatform ? " partner-open" : ""}`} ref={tablesRef} onScroll={updateTableArrows}>
                     {/* Counter first, then a "Bill only" walk-in that never goes to
                         the kitchen, then the tables. */}
-                    <button className={`pos-tchip counter${!selectedTable && !billOnly && !channel && !onlineOpen ? " sel" : ""}`} onClick={handleChangeTable} title={noKitchen ? "Walk-in / counter order" : "Walk-in order (sends to kitchen)"}>
+                    <button className={`pos-tchip counter${!selectedTable && !billOnly && !channel && !onlineOpen && !activeOnlinePlatform ? " sel" : ""}`} onClick={handleChangeTable} title={noKitchen ? "Walk-in / counter order" : "Walk-in order (sends to kitchen)"}>
                         <span className="pos-tchip-name">🧾</span>
                         <span className="pos-tchip-state">{counterLabel}</span>
                     </button>
@@ -1741,9 +1919,9 @@ function Dashboard() {
                         return (
                             <button
                                 key={c.key}
-                                className={`pos-tchip channel ch-${c.key}${sel ? " sel" : ""}`}
+                                className={`pos-tchip channel ch-${c.key}${sel ? " sel" : ""}${waitingPlatform === c.key ? " waiting" : ""}`}
                                 onClick={() => handlePartnerChip(c.key)}
-                                title={`${c.label} delivery orders`}
+                                title={waitingPlatform === c.key ? `New ${c.label} order waiting!` : `${c.label} delivery orders`}
                             >
                                 <span className="pos-tchip-name"><PartnerLogo platform={c.key} /></span>
                                 <span className="pos-tchip-state">{c.label}</span>
@@ -2013,7 +2191,10 @@ function Dashboard() {
                     onRemoveGroup={handleTableBillRemove}
                     onAddItem={handleTableBillAdd}
                     onServe={handleTableBillServe}
-                    onGenerate={generateTableBill}
+                    twoStep={isAnandhi}
+                    billed={!!(tableBillTarget && (tableBillTarget.needs_bill || String(tableBillTarget.db_status || "").toLowerCase() === "billing"))}
+                    onPrintBill={isAnandhi ? printTableBill : undefined}
+                    onGenerate={isAnandhi ? settleTablePaid : generateTableBill}
                     onClose={() => { setShowTableBill(false); setTableBillTarget(null); setTableBillItems([]); }}
                 />
             )}
@@ -2028,6 +2209,7 @@ function Dashboard() {
                     onClose={() => setShowBill(false)}
                     onSuccess={handlePaymentSuccess}
                     onPrinted={handleBillPrinted}
+                    onWhatsApp={isAnandhi ? sendPhoneOrderWhatsApp : undefined}
                 />
             )}
             {editingBill && (
@@ -2036,6 +2218,9 @@ function Dashboard() {
                     items={editingBillItems}
                     menuItems={allItems}
                     busy={billEditBusy}
+                    // Online bills (Swiggy/Zomato/Ownly) are records of what the
+                    // platform sent — they open view-only, never editable.
+                    readOnly={["Swiggy", "Zomato", "Ownly"].includes(editingBill.source)}
                     chargedTotal={editingBillCharged}
                     charges={charges}
                     onSetQty={handleBillSetQty}

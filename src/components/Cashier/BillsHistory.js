@@ -33,9 +33,15 @@ function BillsHistory({ onOpenBill, onWhatsApp, salon = false }) {
         return () => clearInterval(t);
     }, []);
 
-    const whereOf = (b) => salon
-        ? (b.customer_name || "Walk-in")
-        : (b.table_name ? `Table ${b.table_name}` : (b.no_kitchen ? "Bill Only" : "Counter"));
+    // Online orders (Swiggy/Zomato/Ownly) show the PLATFORM name, so the cashier
+    // sees exactly which channel the bill came from.
+    const ONLINE = ["Swiggy", "Zomato", "Ownly"];
+    const isOnline = (b) => ONLINE.includes(b.source);
+    const whereOf = (b) => isOnline(b)
+        ? b.source
+        : salon
+            ? (b.customer_name || "Walk-in")
+            : (b.table_name ? `Table ${b.table_name}` : (b.no_kitchen ? "Bill Only" : "Counter"));
 
     const term = search.trim().toLowerCase();
     const filtered = bills.filter((b) =>
@@ -113,7 +119,7 @@ function BillsHistory({ onOpenBill, onWhatsApp, salon = false }) {
                                         {!salon && <td>{b.employee_name || "—"}</td>}
                                         <td>{timeOf(b.created_at)}</td>
                                         <td className="num">{Number(b.item_count)}</td>
-                                        <td>{cancelled ? "—" : (b.payment_method || "—")}</td>
+                                        <td>{cancelled ? "—" : (isOnline(b) ? "Online" : (b.payment_method || "—"))}</td>
                                         <td className="num bills-amt">
                                             {cancelled ? "₹0.00" : `₹${Number(b.grand_total).toFixed(2)}`}
                                             {cancelled && <span className="bills-tag bills-tag-cancelled">cancelled</span>}
@@ -140,7 +146,7 @@ function BillsHistory({ onOpenBill, onWhatsApp, salon = false }) {
                                                         className="bills-open"
                                                         onClick={() => onOpenBill(b)}
                                                     >
-                                                        View / Edit
+                                                        {isOnline(b) ? "View" : "View / Edit"}
                                                     </button>
                                                 </>
                                             )}

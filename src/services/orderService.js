@@ -42,6 +42,14 @@ export const settleTable = (tableId, payments, finalTotal, charges = []) => {
   return api.post(`/orders/table/${tableId}/settle`, body);
 };
 
+// Anandhi two-step billing — the PRINT step. Finalise the per-bill charges +
+// total and mark the table "Billing" (Billed) WITHOUT taking payment or freeing
+// it; returns the authoritative order_number + grand_total to print. Settling is
+// the separate settleTable call. `charges` carry only name/type/amount — the
+// backend resolves them to rupees itself.
+export const billTable = (tableId, charges = []) =>
+  api.post(`/orders/table/${tableId}/bill`, { charges });
+
 // ---------------------------------------------------------------------------
 // Bills — today's settled bills, so the cashier can correct an item that was
 // rung up twice or missed, then reprint.

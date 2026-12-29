@@ -96,9 +96,23 @@ export function generateBillHtml({ order = {}, restaurant = {}, format = {} }) {
     const isA4 = paperSize === "a4";
     const is58mm = paperSize === "thermal-58";
 
+    // Anandhi Bhavan's existing POS prints a proportional Arial bill, not the
+    // thermal monospace, and they want InWallz to match it exactly. Name-matched
+    // (same gate as the other Anandhi-only print tweaks in receiptText.js) so it
+    // survives a till reinstall; every other shop keeps the monospace bill.
+    const anandhiArial = /anandhi\s+bhavan/i.test(restaurant.restaurant_name || "");
+
+    const thermalFont = anandhiArial
+        ? "font-family: Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif; color: #000; line-height: 1.35; word-break: break-word;"
+        : "font-family: 'Courier New', Courier, monospace; color: #000; line-height: 1.3; word-break: break-word;";
+
+    // Anandhi's existing POS prints the bill a little larger than our default; this
+    // zoom matches that sample size. On-screen and Chromium/WebView2 print honour it.
+    const anandhiZoom = anandhiArial && !isA4 ? " zoom: 1.35;" : "";
+
     const fontStyle = isA4
         ? "font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; line-height: 1.4; word-break: break-word;"
-        : "font-family: 'Courier New', Courier, monospace; color: #000; line-height: 1.3; word-break: break-word;";
+        : thermalFont;
 
     const containerStyle = isA4
         ? "max-width: 760px; margin: 0 auto; padding: 32px; background: #fff;"
@@ -371,8 +385,107 @@ export function generateBillHtml({ order = {}, restaurant = {}, format = {} }) {
     }
     footerHtml += `</div>`;
 
+    // ── ANANDHI BHAVAN — exact layout of their existing POS bill ────────────
+    // Matches the sample they approved: large bold name, a Name/Mobile/Address/
+    // Locality block (phone orders), an Item·Qty·Price·Amount table with LARGER
+    // item names, the Cashier label and name on separate lines with Bill No. to
+    // the right, a bold Grand Total in rupees, and a GPay/UPI line on phone
+    // orders. Name-gated so no other shop is touched; thermal paper only (an A4
+    // invoice keeps the generic renderer).
+    if (anandhiArial && !isA4) {
+        const AN = { shop: "22px", addr: "12px", body: "12px", hdr: "11px", item: "15px", num: "14px", grand: "19px", foot: "11px" };
+        const anRule = `<div style="border-top: 1px solid #000; margin: 6px 0;"></div>`;
+
+        // Service-type label, as the reference bill reads it.
+        const isPhone = order.source === "Phone";
+        let typeLabel;
+        if (isPhone) typeLabel = "Phone Order";
+        else if (order.table_number || /table|dine/i.test(String(tableName))) typeLabel = "Dine In";
+        else if (isParcel) typeLabel = "Take Away";
+        else typeLabel = order.order_type || "Take Away";
+
+        const custName = order.customer_name || order.cust_name || "";
+        const custPhone = order.customer_phone || order.customer_mobile || "";
+        const custAddr = order.customer_address || "";
+        const custLocal = order.customer_locality || "";
+        const cashierName = order.cashier_name || order.cashier || "";
+        const waiterName = order.waiter_name || order.waiter || "";
+        const gpay = restaurant.gpay_number || order.gpay_number || "";
+
+        let an = "";
+        // Header
+        an += `<div style="text-align: center;">`;
+        if (cfg.show_restaurant_name) an += `<div style="font-size: ${AN.shop}; font-weight: 700; line-height: 1.15;">${escapeHtml(restaurant.restaurant_name || "Restaurant")}</div>`;
+        if (cfg.show_address && addrParts.length > 0) an += `<div style="font-size: ${AN.addr}; margin-top: 2px;">${escapeHtml(addrParts.join(", "))}</div>`;
+        if (cfg.show_phone && restaurant.mobile && String(restaurant.mobile).trim()) an += `<div style="font-size: ${AN.addr};">Ph: ${escapeHtml(restaurant.mobile)}</div>`;
+        an += `</div>`;
+        an += anRule;
+        // Customer block
+        an += `<div style="font-size: ${AN.body}; line-height: 1.5;">`;
+        an += `<div>Name:${custName ? " " + escapeHtml(custName) : ""}</div>`;
+        if (isPhone) {
+            if (custPhone) an += `<div>Mobile: ${escapeHtml(custPhone)}</div>`;
+            if (custAddr) an += `<div>Address: ${escapeHtml(custAddr)}</div>`;
+            if (custLocal) an += `<div>Locality: ${escapeHtml(custLocal)}</div>`;
+        }
+        an += `</div>`;
+        an += anRule;
+        // Date / type / cashier / bill no
+        an += `<div style="font-size: ${AN.body}; line-height: 1.5;">`;
+        if (cfg.show_date) an += `<div style="display: flex; justify-content: space-between;"><span>Date: ${dateStr}</span><span style="font-weight: 700;">${escapeHtml(typeLabel)}</span></div>`;
+        if (cfg.show_time) an += `<div>${timeStr}</div>`;
+        const anBillNo = (cfg.show_order_number && orderNumber) ? `<span>Bill No.: ${escapeHtml(orderNumber)}</span>` : `<span></span>`;
+        if (cfg.show_cashier_name) {
+            an += `<div style="display: flex; justify-content: space-between;"><span>${escapeHtml(order.cashier_label || "Cashier")}:</span>${anBillNo}</div>`;
+            if (cashierName) an += `<div>${escapeHtml(cashierName)}</div>`;
+        } else if (cfg.show_order_number && orderNumber) {
+            an += `<div style="text-align: right;">Bill No.: ${escapeHtml(orderNumber)}</div>`;
+        }
+        if (cfg.show_waiter_name && waiterName) an += `<div>Waiter: ${escapeHtml(waiterName)}</div>`;
+        an += `</div>`;
+        an += anRule;
+        // Items header
+        const anCols = `<colgroup><col style="width: 46%;"><col style="width: 14%;"><col style="width: 20%;"><col style="width: 20%;"></colgroup>`;
+        an += `<table style="width: 100%; border-collapse: collapse;">${anCols}`;
+        an += `<tr style="font-size: ${AN.hdr}; font-weight: 700;"><td style="text-align: left; padding: 1px 0;">Item</td>`;
+        an += cfg.show_item_qty ? `<td style="text-align: right;">Qty</td>` : `<td></td>`;
+        an += cfg.show_item_price ? `<td style="text-align: right;">Price</td>` : `<td></td>`;
+        an += `<td style="text-align: right;">Amount</td></tr></table>`;
+        an += anRule;
+        // Items
+        an += `<table style="width: 100%; border-collapse: collapse;">${anCols}`;
+        items.forEach((it) => {
+            const lineTotal = (Number(it.price || 0) * Number(it.quantity || 1)).toFixed(2);
+            an += `<tr style="font-size: ${AN.item};"><td style="text-align: left; padding: 2px 0; white-space: normal;">${escapeHtml(it.item_name)}</td>`;
+            an += cfg.show_item_qty ? `<td style="text-align: right; font-size: ${AN.num};">${it.quantity}</td>` : `<td></td>`;
+            an += cfg.show_item_price ? `<td style="text-align: right; font-size: ${AN.num};">${Number(it.price || 0).toFixed(2)}</td>` : `<td></td>`;
+            an += `<td style="text-align: right; font-size: ${AN.num};">${lineTotal}</td></tr>`;
+            if (it.notes) an += `<tr><td colspan="4" style="font-size: 9px; font-style: italic; color: #555;">* ${escapeHtml(it.notes)}</td></tr>`;
+        });
+        an += `</table>`;
+        an += anRule;
+        // Totals
+        an += `<div style="display: flex; justify-content: space-between; font-size: ${AN.body};">`;
+        an += `<div style="font-weight: 600; padding-top: 1px;">${cfg.show_item_qty ? `Total Qty: ${totalQty}` : ""}</div>`;
+        an += `<div style="min-width: 150px;">`;
+        summaryRows.forEach((r) => { an += `<div style="display: flex; justify-content: space-between; margin-bottom: 1px;"><span style="padding-right: 10px;">${escapeHtml(r.label)}</span><span>${r.val}</span></div>`; });
+        an += `</div></div>`;
+        an += anRule;
+        if (cfg.show_grand_total) an += `<div style="display: flex; justify-content: space-between; font-weight: 700; font-size: ${AN.grand};"><span>Grand Total</span><span>&#8377;${grandTotal.toFixed(2)}</span></div>`;
+        an += anRule;
+        // Footer
+        an += `<div style="text-align: center; font-size: ${AN.foot}; line-height: 1.4;">`;
+        if (isPhone && gpay) an += `<div style="margin-bottom: 3px;">Pay via GPay / UPI: ${escapeHtml(gpay)}</div>`;
+        if (cfg.footer_text && cfg.footer_text.trim()) an += `<div>${escapeHtml(cfg.footer_text)}</div>`;
+        if (cfg.terms_text && cfg.terms_text.trim()) an += `<div style="margin-top: 2px;">${escapeHtml(cfg.terms_text)}</div>`;
+        an += `</div>`;
+
+        const anContainer = `max-width: 320px; margin: 0 auto; padding: 12px 12px; background: #fff;`;
+        return `<div style="${thermalFont} ${anContainer}${anandhiZoom}">${an}</div>`;
+    }
+
     return `
-        <div style="${fontStyle} ${containerStyle}">
+        <div style="${fontStyle} ${containerStyle}${anandhiZoom}">
             ${headerHtml}
             ${divider}
             ${metaHtml}

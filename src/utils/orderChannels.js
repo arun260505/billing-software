@@ -15,6 +15,7 @@ export const OPTIONAL_CHANNELS = [
     { key: "phone",    label: "Phone",     icon: "📞", source: "Phone",    order_type: "Takeaway" },
     { key: "swiggy",   label: "Swiggy",    icon: "🛵", source: "Swiggy",   order_type: "Delivery", group: "online" },
     { key: "zomato",   label: "Zomato",    icon: "🍅", source: "Zomato",   order_type: "Delivery", group: "online" },
+    { key: "ownly",    label: "Ownly",     icon: "🛍️", source: "Ownly",    order_type: "Delivery", group: "online" },
 ];
 
 export const CHANNEL_BY_KEY = Object.fromEntries(OPTIONAL_CHANNELS.map((c) => [c.key, c]));
@@ -29,6 +30,8 @@ export const SETTINGS_CHANNELS = [
     { id: "phone",    label: "Phone",          icon: "📞", keys: ["phone"] },
     { id: "online",   label: "Swiggy / Zomato", icon: "🛵", keys: ["swiggy", "zomato"],
       sub: "One switch for both — the cashier picks Swiggy or Zomato on the bill." },
+    { id: "ownly",    label: "Ownly",          icon: "🛍️", keys: ["ownly"],
+      sub: "Ownly delivery — its dashboard opens below the tables, like Swiggy / Zomato." },
 ];
 
 /**
@@ -54,6 +57,7 @@ export function orderChannelMeta(order = {}, opts = {}) {
     if (dineIn) return { icon: "🍽", label: isAnandhi ? "Dine-in" : "Table" };
     if (src === "Swiggy") return { icon: "🛵", label: isAnandhi ? "Online" : "Swiggy" };
     if (src === "Zomato") return { icon: "🍅", label: isAnandhi ? "Online" : "Zomato" };
+    if (src === "Ownly")  return { icon: "🛍️", label: isAnandhi ? "Online" : "Ownly" };
     if (src === "Phone")  return { icon: isAnandhi ? "🛵" : "📞", label: isAnandhi ? "Delivery" : "Phone" };
     if (src === "Takeaway") return { icon: "🥡", label: "Take Away" };
     if (billOnly) return { icon: "💵", label: "Bill Only" };

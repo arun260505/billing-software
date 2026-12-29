@@ -599,6 +599,11 @@ addColumnIfMissing("order_items", "no_discount", "TINYINT(1) NOT NULL DEFAULT 0"
 // up-sync (read by name) into the cloud for reports.
 addColumnIfMissing("orders", "online_ref", "VARCHAR(40) NULL");
 
+// settings.gpay_number — a shop's GPay/UPI number, shown at the bottom of the
+// WhatsApp bill sent for a Phone order (Anandhi). NULL for shops that don't set
+// it. Rides the settings down-sync (cloud -> till) with the rest of settings.
+addColumnIfMissing("settings", "gpay_number", "VARCHAR(20) NULL");
+
 // online_item_map — links a Swiggy/Zomato PRINTED item name to one of this
 // shop's menu_items, so a captured online order can be booked against the real
 // menu (stock + reports). v1: LOCAL to the till (NOT in the sync registry), set

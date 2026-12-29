@@ -14,7 +14,7 @@ import ReprintKotModal from "../ReprintKotModal";
 // own charge rows (Admin → Charges), like everywhere else.
 function BillEditModal({ bill, items, menuItems, busy, chargedTotal, charges = [],
                          onSetQty, onRemoveGroup, onAddItem, onReprint, onSaveOnly, onReprintKot, onWhatsApp, onClose,
-                         stylistOptions = [], onSetStylist }) {
+                         stylistOptions = [], onSetStylist, readOnly = false }) {
 
     // Esc closes this modal (src/hooks/useEscapeClose.js).
     useEscapeClose(onClose);
@@ -96,7 +96,11 @@ function BillEditModal({ bill, items, menuItems, busy, chargedTotal, charges = [
                 <div className="tbill-head">
                     <div>
                         <h2>Bill {bill.order_number}</h2>
-                        <span className="tbill-sub">{where} · settled · correct &amp; reprint</span>
+                        <span className="tbill-sub">
+                            {readOnly
+                                ? `${bill.source || "Online"} order · view only`
+                                : `${where} · settled · correct & reprint`}
+                        </span>
                     </div>
                     <button className="tbill-close" onClick={onClose} disabled={busy}>✕</button>
                 </div>
@@ -126,26 +130,32 @@ function BillEditModal({ bill, items, menuItems, busy, chargedTotal, charges = [
                                     )}
                                 </div>
                                 <div className="tbill-row-right">
-                                    <div className="tbill-stepper">
-                                        <button disabled={busy} onClick={() => dec(g)}>−</button>
-                                        <span className="tbill-qty">{g.qty}</span>
-                                        <button className="add" disabled={busy} onClick={() => inc(g)}>+</button>
-                                    </div>
+                                    {readOnly ? (
+                                        <span className="tbill-qty" style={{ minWidth: 28, textAlign: "center" }}>×{g.qty}</span>
+                                    ) : (
+                                        <div className="tbill-stepper">
+                                            <button disabled={busy} onClick={() => dec(g)}>−</button>
+                                            <span className="tbill-qty">{g.qty}</span>
+                                            <button className="add" disabled={busy} onClick={() => inc(g)}>+</button>
+                                        </div>
+                                    )}
                                     <span className="tbill-amt">₹{(g.price * g.qty).toFixed(2)}</span>
-                                    <button
-                                        className="tbill-del"
-                                        disabled={busy || groups.length === 1}
-                                        title={groups.length === 1
-                                            ? `A bill must keep at least one ${noun}`
-                                            : `Remove this ${noun}`}
-                                        onClick={() => onRemoveGroup(g.rows)}
-                                    >✕</button>
+                                    {!readOnly && (
+                                        <button
+                                            className="tbill-del"
+                                            disabled={busy || groups.length === 1}
+                                            title={groups.length === 1
+                                                ? `A bill must keep at least one ${noun}`
+                                                : `Remove this ${noun}`}
+                                            onClick={() => onRemoveGroup(g.rows)}
+                                        >✕</button>
+                                    )}
                                 </div>
                             </div>
                         ))
                     )}
 
-                    {adding ? (
+                    {!readOnly && (adding ? (
                         <div className="tbill-add">
                             <input
                                 className="tbill-add-search"
@@ -177,10 +187,30 @@ function BillEditModal({ bill, items, menuItems, busy, chargedTotal, charges = [
                         <button className="tbill-add-toggle" disabled={busy} onClick={() => setAdding(true)}>
                             ＋ Add a missed {noun}
                         </button>
-                    )}
+                    ))}
                 </div>
 
                 <div className="tbill-foot">
+                  {readOnly ? (
+                    <>
+                        <div className="tbill-tot"><span>Subtotal</span><span>₹{Number(bill.subtotal || 0).toFixed(2)}</span></div>
+                        {Number(bill.discount) > 0 && (
+                            <div className="tbill-tot"><span>Discount</span><span>−₹{Number(bill.discount).toFixed(2)}</span></div>
+                        )}
+                        {Number(bill.tax) > 0 && (
+                            <div className="tbill-tot"><span>Taxes</span><span>₹{Number(bill.tax).toFixed(2)}</span></div>
+                        )}
+                        {Number(bill.service_charge) > 0 && (
+                            <div className="tbill-tot"><span>Service</span><span>₹{Number(bill.service_charge).toFixed(2)}</span></div>
+                        )}
+                        <div className="tbill-tot grand"><span>Total</span><span>₹{Number(bill.grand_total || 0).toFixed(2)}</span></div>
+                        <p className="tbill-empty" style={{ marginTop: 8 }}>
+                            Online order — recorded from {bill.source || "the platform"}. View only; it can't be edited here.
+                        </p>
+                        <button className="tbill-generate" onClick={onClose}>Close</button>
+                    </>
+                  ) : (
+                    <>
                     <div className="tbill-tot"><span>Subtotal</span><span>₹{subtotal.toFixed(2)}</span></div>
                     {discount > 0 && (
                         <div className="tbill-tot"><span>{discountLabel}</span><span>−₹{discount.toFixed(2)}</span></div>
@@ -267,6 +297,8 @@ function BillEditModal({ bill, items, menuItems, busy, chargedTotal, charges = [
                             </div>
                         );
                     })()}
+                    </>
+                  )}
                 </div>
 
             </div>

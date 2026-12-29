@@ -1,17 +1,20 @@
-// onlineOrderController.js — Swiggy/Zomato online orders → InWallz delivery bills.
+// onlineOrderController.js — Swiggy/Zomato/Ownly online orders → InWallz bills.
 //
 // Flow for ingest (POST /api/online-orders/ingest { platform, text }):
 //   1. Is this platform switched ON for the shop? (the existing Order-types
-//      switch: printer_settings.order_channels contains swiggy/zomato)
+//      switch: printer_settings.order_channels contains swiggy/zomato/ownly)
 //   2. Read the printout TEXT -> items + totals (utils/onlineOrderParser).
 //   3. Already booked? (dedupe on platform + the platform's order number) -> stop.
-//   4. Map every printed item to a menu item. Any unmapped -> DON'T book; return
-//      the unmapped names so the till can prompt the owner to map them. Booking a
-//      half-read bill would wreck stock and reports, so we refuse instead.
-//   5. Create a normal Delivery order at the SHOP's own menu prices (the kitchen
-//      and stock care about what was sold, not Swiggy's customer-facing total,
-//      which includes their discounts/commissions — that number is kept in notes
-//      for reference only).
+//   4. Soft-match each printed item to the menu BY NAME so its sales roll up
+//      under the right menu line in reports (e.g. Idly via Zomato adds to the
+//      Idly count). We do NOT map prices or refuse unmatched items: the
+//      platform's own printed amount is kept (Swiggy/Zomato/counter rates
+//      differ), an unmatched item is still recorded (by printed name) and still
+//      counts in Online sales. No stock is touched.
+//   5. Book it as a finalized Delivery bill tagged source = Swiggy/Zomato/Ownly,
+//      grand_total = the platform's printed total. It is NOT a cash/card/UPI
+//      payment (no payment row) — it is counted in its own Online bucket by
+//      `source`. order_status = Completed so it shows in the cashier's Bills.
 //
 // Everything here is gated behind the per-shop toggles (default OFF), so shops
 // that don't use it (Tasty Travel, the salon) are never affected.
@@ -20,16 +23,15 @@ const orderModel = require("../models/orderModel");
 const onlineOrderModel = require("../models/onlineOrderModel");
 const printerSettingModel = require("../models/printerSettingModel");
 const generateOrderNumber = require("../utils/orderNumber");
-const { getAutoCharges } = require("../utils/billingCharges");
-const { totalsFromItems } = require("../utils/billing");
 const { parseOnlineOrder } = require("../utils/onlineOrderParser");
 const { success, error } = require("../utils/response");
 
 function normPlatform(p) {
   const s = String(p || "").toLowerCase().trim();
-  return s === "swiggy" || s === "zomato" ? s : null;
+  return s === "swiggy" || s === "zomato" || s === "ownly" ? s : null;
 }
 const label = (p) => onlineOrderModel.platformLabel(p);
+const money2 = (n) => Number((Number(n) || 0).toFixed(2));
 
 // Is this platform switched on for the shop? Reuses the EXISTING per-shop order
 // channels (Admin → Settings → Printers & Kitchen → Order types), stored as a
@@ -91,7 +93,7 @@ exports.ingest = (req, res) => {
   const platform = normPlatform(req.body.platform);
   const text = req.body.text;
 
-  if (!platform) return error(res, "Unknown platform (expected swiggy or zomato).", 400);
+  if (!platform) return error(res, "Unknown platform (expected swiggy, zomato or ownly).", 400);
   if (!text || !String(text).trim()) return error(res, "No order text received.", 400);
 
   platformEnabled(restaurantId, platform, (err, on) => {
@@ -128,78 +130,87 @@ exports.ingest = (req, res) => {
         );
       }
 
-      onlineOrderModel.getMappings(restaurantId, platform, (err, mapRows) => {
+      // Soft name-match to the menu (so sales roll up by menu line); the
+      // platform's own printed amount is kept, and nothing is refused.
+      onlineOrderModel.getMenuForMapping(restaurantId, (err, menuRows) => {
         if (err) return error(res, err.message, 500);
-        const { mapped, unmapped } = onlineOrderModel.matchItems(parsed.items, mapRows);
+        const { matched, unmatched } = onlineOrderModel.matchToMenu(parsed.items, menuRows);
 
-        if (unmapped.length) {
-          // Refuse to book a partially-read bill. The till shows these so the
-          // owner can link them, then re-capture.
-          return res.status(409).json({
-            success: false,
-            code: "unmapped_items",
-            message: "Some items aren't linked to your menu yet. Link them, then re-send.",
-            unmapped,
-            parsed: { items: parsed.items, total: parsed.total, platform: label(platform), ref },
-            warnings: parsed.warnings,
-          });
-        }
+        // Totals come straight from the printout — the platform's amount IS the
+        // sale (their rates differ from the counter), so we don't re-price.
+        const itemsSum = money2(
+          [...matched, ...unmatched].reduce((s, it) => s + (Number(it.total) || 0), 0)
+        );
+        const tax = parsed.taxes != null ? money2(parsed.taxes) : 0;
+        const discount = parsed.discount != null ? money2(Math.abs(parsed.discount)) : 0;
+        const grand_total = parsed.total != null ? money2(parsed.total) : money2(itemsSum - discount + tax);
 
-        // Price at the shop's own menu, total with the shop's auto charges.
-        orderModel.priceCartItems(mapped, restaurantId, (err, priced) => {
-          if (err) return error(res, err.message, 400);
-          getAutoCharges(restaurantId, "Delivery", (err, autoCharges) => {
+        generateOrderNumber(restaurantId, (err, orderNumber) => {
+          if (err) return error(res, err.message, 500);
+
+          const otpBit = parsed.otp ? ` · OTP ${parsed.otp}` : "";
+          const platTotal = parsed.total != null ? ` · ${label(platform)} total ₹${parsed.total}` : "";
+          // Unmatched items have no menu line, so they can't be an order_items
+          // row — record them on the bill so nothing is lost and the amount is
+          // still accounted for in the total / Online sales.
+          const unmatchedBit = unmatched.length
+            ? ` · Unmatched: ${unmatched.map((u) => `${u.name} ×${u.quantity} ₹${u.total}`).join(", ")}`
+            : "";
+
+          const order = {
+            restaurant_id: restaurantId,
+            customer_id: null,
+            table_id: null,
+            employee_id: userId, // the staff member whose till captured it
+            order_number: orderNumber,
+            order_type: "Delivery",
+            source: label(platform), // "Swiggy" | "Zomato" | "Ownly" — the channel tag
+            cust_name: parsed.customerName || null,
+            customer_address: parsed.address || null,
+            order_status: "Completed", // already made by the platform; we just record it
+            payment_status: parsed.paid === false ? "Pending" : "Paid",
+            subtotal: itemsSum,
+            discount,
+            discount_percent: null,
+            tax,
+            service_charge: 0,
+            grand_total,
+            no_kitchen: 1, // no InWallz KOT — the platform's own ticket already printed
+            notes: `${label(platform)} #${ref || "?"}${otpBit}${platTotal}${unmatchedBit}`,
+          };
+
+          orderModel.createOrder(order, (err, result) => {
             if (err) return error(res, err.message, 500);
-            const { subtotal, tax, service_charge, grand_total } = totalsFromItems(priced, autoCharges, 0);
+            const orderId = result.insertId;
 
-            generateOrderNumber(restaurantId, (err, orderNumber) => {
+            // Only matched items become order_items — they carry a menu_item_id,
+            // so their sales roll up by menu line in reports. We keep the
+            // platform's printed price/total (not the shop menu price).
+            const lines = matched.map((m) => ({
+              menu_item_id: m.menu_item_id,
+              quantity: m.quantity,
+              price: money2(m.price),
+              total: money2(m.total),
+            }));
+
+            orderModel.createOrderItems(lines, orderId, (err) => {
               if (err) return error(res, err.message, 500);
 
-              const otpBit = parsed.otp ? ` · OTP ${parsed.otp}` : "";
-              const platTotal = parsed.total != null ? ` · ${label(platform)} total ₹${parsed.total}` : "";
-              const order = {
-                restaurant_id: restaurantId,
-                customer_id: null,
-                table_id: null,
-                employee_id: userId, // the staff member whose till captured it
-                order_number: orderNumber,
-                order_type: "Delivery",
-                source: label(platform), // "Swiggy" | "Zomato" — the channel tag
-                cust_name: parsed.customerName || null,
-                customer_address: parsed.address || null,
-                order_status: "Preparing",
-                payment_status: parsed.paid === false ? "Pending" : "Paid",
-                subtotal,
-                discount: 0,
-                discount_percent: null,
-                tax,
-                service_charge,
-                grand_total,
-                notes: `${label(platform)} #${ref || "?"}${otpBit}${platTotal}`,
-              };
-
-              orderModel.createOrder(order, (err, result) => {
-                if (err) return error(res, err.message, 500);
-                const orderId = result.insertId;
-
-                orderModel.createOrderItems(priced, orderId, (err) => {
-                  if (err) return error(res, err.message, 500);
-
-                  onlineOrderModel.setOnlineRef(orderId, ref, (refErr) => {
-                    if (refErr) console.error("online_ref set failed:", refErr.message);
-                    return success(
-                      res,
-                      `${label(platform)} order booked as a Delivery bill.`,
-                      {
-                        order_id: orderId,
-                        order_number: orderNumber,
-                        grand_total,
-                        warnings: parsed.warnings,
-                      },
-                      201
-                    );
-                  });
-                });
+              onlineOrderModel.setOnlineRef(orderId, ref, (refErr) => {
+                if (refErr) console.error("online_ref set failed:", refErr.message);
+                return success(
+                  res,
+                  `${label(platform)} order booked.`,
+                  {
+                    order_id: orderId,
+                    order_number: orderNumber,
+                    grand_total,
+                    matched: matched.length,
+                    unmatched: unmatched.map((u) => u.name),
+                    warnings: parsed.warnings,
+                  },
+                  201
+                );
               });
             });
           });

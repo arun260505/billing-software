@@ -29,6 +29,9 @@ router.delete("/item/:itemId", staff, requireApproval("cancel_order"), orderCont
 // Waiter is allowed here only when Admin has turned on "waiter can print bill";
 // settleTable enforces that per-restaurant setting before recording anything.
 router.post("/table/:tableId/settle", roleMiddleware(["admin", "cashier", "waiter"]), restaurantOnly, orderController.settleTable);
+// Anandhi two-step billing — PRINT step: finalise + mark "Billing" (Billed)
+// without taking payment. Same permission gate as settle.
+router.post("/table/:tableId/bill", roleMiddleware(["admin", "cashier", "waiter"]), restaurantOnly, orderController.billTable);
 router.post("/table/:tableId/item", staff, restaurantOnly, orderController.addBillItem);   // add an item to the bill
 router.get("/today-count", staff, orderController.getTodaysOrderCount);
 // Phone-order recall: the last name used for a phone number (returning customer).
