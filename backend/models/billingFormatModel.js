@@ -49,16 +49,25 @@ const getBillFormat = (restaurantId, callback) => {
 
         const restaurant = restResults && restResults.length > 0 ? restResults[0] : null;
 
-        db.query(formatSql, [restaurantId], (formatErr, formatResults) => {
-            if (formatErr) return callback(formatErr);
+        // The GPay/UPI number lives in `settings` (Admin → Settings). Attach it to
+        // the restaurant so the bill can print "Pay via GPay / UPI: <number>" on a
+        // phone/delivery order (Anandhi). Optional — a missing row just means no line.
+        db.query("SELECT gpay_number FROM settings WHERE restaurant_id = ? LIMIT 1", [restaurantId], (gErr, gRows) => {
+            if (!gErr && restaurant && gRows && gRows[0] && gRows[0].gpay_number) {
+                restaurant.gpay_number = gRows[0].gpay_number;
+            }
 
-            const format = (formatResults && formatResults.length > 0)
-                ? { ...DEFAULT_BILL_FORMAT, ...formatResults[0] }
-                : { ...DEFAULT_BILL_FORMAT, restaurant_id: restaurantId };
+            db.query(formatSql, [restaurantId], (formatErr, formatResults) => {
+                if (formatErr) return callback(formatErr);
 
-            callback(null, {
-                format,
-                restaurant
+                const format = (formatResults && formatResults.length > 0)
+                    ? { ...DEFAULT_BILL_FORMAT, ...formatResults[0] }
+                    : { ...DEFAULT_BILL_FORMAT, restaurant_id: restaurantId };
+
+                callback(null, {
+                    format,
+                    restaurant
+                });
             });
         });
     });
