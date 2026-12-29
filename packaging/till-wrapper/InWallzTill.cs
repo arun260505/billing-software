@@ -85,13 +85,15 @@ namespace InWallzTill
         private readonly string _url;
         private CoreWebView2Environment _env;
 
-        // Layout: a split container, till on the left, the online sidebar on the
-        // right (collapsed until the till page asks for it).
+        // Layout: a split container — the till on top, the partner view in the
+        // bottom pane (collapsed until the till page asks for it).
         private SplitContainer _split;
         private WebView2 _mainWeb;
 
-        // Sidebar: a tab per enabled platform, each hosting a partner WebView2.
-        private TabControl _tabs;
+        // Partner view: one WebView2 per enabled platform, hosted directly in the
+        // bottom pane. Only the chosen platform's pane is visible; the till's own
+        // Swiggy/Zomato chips pick which (so there is no second row of tabs here).
+        private Panel _onlineBar;
         private bool _sidebarBuilt;
         private readonly Dictionary<string, WebView2> _panes = new Dictionary<string, WebView2>();
 
@@ -209,7 +211,7 @@ namespace InWallzTill
                 if (json.IndexOf("swiggy", StringComparison.OrdinalIgnoreCase) >= 0) platforms.Add("swiggy");
                 if (json.IndexOf("zomato", StringComparison.OrdinalIgnoreCase) >= 0) platforms.Add("zomato");
                 if (platforms.Count == 0) return;
-                ShowOnline(platforms, ParseTop(json));
+                ShowOnline(platforms, ParseActive(json), ParseTop(json));
             }
         }
 
@@ -234,12 +236,34 @@ namespace InWallzTill
             return 150;
         }
 
-        // Show the partner dashboards in the lower pane, keeping the till's header
+        // Pull the "active" platform (swiggy / zomato) out of the message, so we
+        // show the pane the till's chip asked for. Falls back to empty.
+        private static string ParseActive(string json)
+        {
+            try
+            {
+                int i = json.IndexOf("\"active\"", StringComparison.OrdinalIgnoreCase);
+                if (i < 0) return "";
+                i = json.IndexOf(':', i);
+                if (i < 0) return "";
+                int q1 = json.IndexOf('"', i + 1);
+                if (q1 < 0) return "";
+                int q2 = json.IndexOf('"', q1 + 1);
+                if (q2 < 0) return "";
+                return json.Substring(q1 + 1, q2 - q1 - 1).ToLowerInvariant();
+            }
+            catch { }
+            return "";
+        }
+
+        // Show one partner dashboard in the lower pane, keeping the till's header
         // and table bar visible in the top pane. 'topCss' is where the till's
         // billing area starts, converted to device pixels for the splitter.
-        private async void ShowOnline(List<string> platforms, int topCss)
+        private async void ShowOnline(List<string> platforms, string active, int topCss)
         {
             await EnsureSidebar(platforms);
+            if (string.IsNullOrEmpty(active) && platforms.Count > 0) active = platforms[0];
+            SelectPane(active);
             try
             {
                 _split.Panel1Collapsed = false;
@@ -258,6 +282,17 @@ namespace InWallzTill
             catch { }
         }
 
+        // Show only the chosen platform's pane; keep the Back bar on top.
+        private void SelectPane(string active)
+        {
+            if (string.IsNullOrEmpty(active)) return;
+            foreach (KeyValuePair<string, WebView2> kv in _panes)
+                kv.Value.Visible = (kv.Key == active);
+            WebView2 w;
+            if (_panes.TryGetValue(active, out w)) w.BringToFront();
+            if (_onlineBar != null) _onlineBar.BringToFront();
+        }
+
         // Return to billing: hide the partner view so the till fills the window.
         private void HideOnline()
         {
@@ -265,20 +300,17 @@ namespace InWallzTill
             catch { }
         }
 
-        // Build the sidebar (once) with a tab + partner WebView2 per platform.
+        // Build the bottom pane (once): a "Back to Billing" bar on top, and a
+        // partner WebView2 per platform hosted directly below it (no tab strip —
+        // the till's own Swiggy/Zomato chips pick which pane is visible).
         private async System.Threading.Tasks.Task EnsureSidebar(List<string> platforms)
         {
             if (!_sidebarBuilt)
             {
-                // Fill control first, then the top bar, so the bar docks above the tabs.
-                _tabs = new TabControl();
-                _tabs.Dock = DockStyle.Fill;
-                _split.Panel2.Controls.Add(_tabs);
-
-                var bar = new Panel();
-                bar.Dock = DockStyle.Top;
-                bar.Height = 46;
-                bar.BackColor = Color.FromArgb(17, 24, 39);
+                _onlineBar = new Panel();
+                _onlineBar.Dock = DockStyle.Top;
+                _onlineBar.Height = 46;
+                _onlineBar.BackColor = Color.FromArgb(17, 24, 39);
                 var back = new Button();
                 back.Text = "\u2190  Back to Billing";
                 back.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
@@ -293,8 +325,8 @@ namespace InWallzTill
                 back.BackColor = Color.FromArgb(55, 65, 81);
                 back.Cursor = Cursors.Hand;
                 back.Click += delegate { HideOnline(); };
-                bar.Controls.Add(back);
-                _split.Panel2.Controls.Add(bar);
+                _onlineBar.Controls.Add(back);
+                _split.Panel2.Controls.Add(_onlineBar);
 
                 _sidebarBuilt = true;
             }
@@ -303,14 +335,13 @@ namespace InWallzTill
             {
                 if (_panes.ContainsKey(p)) continue;
 
-                string title = p == "swiggy" ? "Swiggy" : "Zomato";
                 string url = p == "swiggy" ? SWIGGY_URL : ZOMATO_URL;
 
-                var page = new TabPage(title);
                 var web = new WebView2();
                 web.Dock = DockStyle.Fill;
-                page.Controls.Add(web);
-                _tabs.TabPages.Add(page);
+                web.Visible = false;                 // SelectPane shows the chosen one
+                _split.Panel2.Controls.Add(web);
+                _onlineBar.BringToFront();            // keep the Back bar above the pane
                 _panes[p] = web;
 
                 try

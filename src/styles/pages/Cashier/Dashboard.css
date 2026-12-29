@@ -356,6 +356,25 @@
 .cashier-app .pos-online-opt:hover { background: #ffedd5; }
 .cashier-app .pos-online-opt.sel { border-color: #ea580c; background: #ea580c; color: #fff; }
 
+/* Swiggy / Zomato toggle chips — each carries its own brand logo + colour. The
+   logo is drawn in currentColor, so it inherits the chip's text colour: brand
+   colour at rest, white when the chip is open (selected). */
+.cashier-app .pos-partner-logo { display: block; }
+.cashier-app .pos-tchip.ch-swiggy { border-color: #fc8019; background: #fff7ed; }
+.cashier-app .pos-tchip.ch-swiggy .pos-tchip-name { color: #fc8019; }
+.cashier-app .pos-tchip.ch-swiggy .pos-tchip-state { color: #c2410c; }
+.cashier-app .pos-tchip.ch-zomato { border-color: #e23744; background: #fef2f2; }
+.cashier-app .pos-tchip.ch-zomato .pos-tchip-name { color: #e23744; }
+.cashier-app .pos-tchip.ch-zomato .pos-tchip-state { color: #b91c1c; }
+/* Open (selected): fill with the brand colour, logo + label go white. The double
+   class matches the base .sel.sel specificity; coming later in the file, it wins. */
+.cashier-app .pos-tchip.ch-swiggy.sel.sel { border-color: #d96b10; background: #fc8019; box-shadow: 0 2px 8px rgba(252,128,25,.4); }
+.cashier-app .pos-tchip.ch-zomato.sel.sel { border-color: #c01f2f; background: #e23744; box-shadow: 0 2px 8px rgba(226,55,68,.4); }
+.cashier-app .pos-tchip.ch-swiggy.sel.sel .pos-tchip-name,
+.cashier-app .pos-tchip.ch-swiggy.sel.sel .pos-tchip-state,
+.cashier-app .pos-tchip.ch-zomato.sel.sel .pos-tchip-name,
+.cashier-app .pos-tchip.ch-zomato.sel.sel .pos-tchip-state { color: #fff; }
+
 /* Phone order — required customer-number field under the bill header. */
 .cashier-app .pos-phone-field { display: flex; flex-direction: column; gap: 5px; padding: 10px 14px; background: #eff6ff; border-bottom: 1px solid #dbeafe; }
 .cashier-app .pos-phone-field label { font-size: 12px; font-weight: 800; color: #1e3a8a; }

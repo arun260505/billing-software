@@ -50,6 +50,28 @@ import {
 import { parseChannels, CHANNEL_BY_KEY } from "../../utils/orderChannels";
 import usePersistentCart from "../../hooks/usePersistentCart";
 
+// Official Swiggy / Zomato brand marks (single-path logos, Simple Icons). Drawn
+// in currentColor so the chip's CSS tints them (brand colour, white when open).
+const SWIGGY_LOGO_PATH = "M12.034 24c-.376-.411-2.075-2.584-3.95-5.513-.547-.916-.901-1.63-.833-1.814.178-.48 3.355-.743 4.333-.308.298.132.29.307.29.409 0 .44-.022 1.619-.022 1.619a.441.441 0 1 0 .883-.002l-.005-2.939c0-.255-.278-.319-.331-.329-.511-.002-1.548-.006-2.661-.006-2.457 0-3.006.101-3.423-.172-.904-.591-2.383-4.577-2.417-6.819C3.849 4.964 5.723 2.225 8.362.868A8.13 8.13 0 0 1 12.026 0c4.177 0 7.617 3.153 8.075 7.209l.001.011c.084.981-5.321 1.189-6.39.904-.164-.044-.206-.212-.206-.284L13.5 4.996a.442.442 0 0 0-.884.002l.009 3.866a.33.33 0 0 0 .268.32l3.354-.001c1.79 0 2.542.207 3.042.588.333.254.461.739.349 1.37C18.633 16.755 12.273 23.71 12.034 24z";
+const ZOMATO_LOGO_PATH = "M19.615 9.45l-1.258.473-.167.71-.446.021-.115.978h.408l-.211 1.51c-.131.939.036 1.381.865 1.381.488 0 .91-.175 1.135-.297l.145-.9c-.167.083-.436.19-.618.19-.247 0-.276-.13-.225-.488l.189-1.396h.843c.03-.206.131-.877.16-1h-.865zm-3.779 1.002c-.115.002-.236.01-.361.026a3.592 3.592 0 0 0-1.347.432l.26.789c.269-.15.615-.28.978-.326.538-.066.757.1.79.375.014.109.004.199-.005.289l-.014.056a3.46 3.46 0 0 0-1.097-.036c-.518.063-.943.273-1.204.6a1.324 1.324 0 0 0-.225 1.034c.127.583.553.84 1.199.76.45-.055.812-.27 1.076-.63a2.665 2.665 0 0 1-.03.304 1.74 1.74 0 0 1-.072.29l1.244.001a3.657 3.657 0 0 1-.001-.365c.036-.459.118-1.143.247-2.051a2.397 2.397 0 0 0-.002-.59c-.08-.644-.628-.969-1.436-.958zm6.536.063c-1.194 0-2.107 1.067-2.107 2.342 0 .959.552 1.693 1.628 1.693 1.2 0 2.107-1.067 2.107-2.35 0-.95-.538-1.685-1.628-1.685zm-11.777.041c-.538 0-1.12.465-1.52 1.236.102-.504.08-1.076.051-1.198a8.964 8.964 0 0 1-1.287.122 6.9 6.9 0 0 1-.073 1.243l-.167 1.145c-.066.45-.138.969-.211 1.297h1.353c.007-.199.058-.511.094-.786l.116-.786c.095-.511.502-1.114.815-1.114.182 0 .175.176.124.504l-.131.885c-.066.45-.138.969-.211 1.297h1.367c.008-.199.051-.512.088-.786l.116-.786c.094-.512.502-1.114.814-1.114.182 0 .175.168.146.396l-.327 2.29H13l.438-2.609c.095-.649.044-1.236-.676-1.236-.523 0-1.09.443-1.49 1.182.087-.61.036-1.182-.677-1.182zm-4.88.008c-1.177 0-2.08 1.053-2.08 2.312 0 .946.546 1.67 1.608 1.67 1.185 0 2.08-1.052 2.08-2.319 0-.938-.531-1.663-1.607-1.663zm-5.126.091c-.05.39-.102.778-.175 1.13.328-.008.619-.016 1.411-.016l-1.81 1.96-.015.703c.444-.03.997-.039 1.63-.039.566 0 1.134.008 1.497.039.065-.458.13-.763.21-1.137-.275.015-.755.023-1.512.023l1.81-1.969.023-.694c-.437.023-.83.03-1.52.03-.749 0-.975-.007-1.549-.03zm4.988.927c.255 0 .408.228.408.701 0 .687-.276 1.251-.626 1.251-.261 0-.414-.236-.414-.702 0-.694.283-1.25.632-1.25zm16.629 0c.254 0 .407.228.407.701 0 .687-.276 1.251-.625 1.251-.262 0-.415-.236-.415-.702 0-.694.284-1.25.633-1.25zM15.51 12.64c.206-.003.403.024.55.058l-.013.118c-.075.44-.39.881-.848.938-.31.037-.578-.148-.608-.39a.538.538 0 0 1 .114-.41c.117-.159.336-.268.599-.3.069-.009.138-.013.206-.014Z";
+const PartnerLogo = ({ platform }) => {
+    if (platform === "swiggy") {
+        return (
+            <svg className="pos-partner-logo" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+                <path d={SWIGGY_LOGO_PATH} />
+            </svg>
+        );
+    }
+    if (platform === "zomato") {
+        return (
+            <svg className="pos-partner-logo" viewBox="0 0 24 24" width="30" height="20" fill="currentColor" aria-hidden="true">
+                <path d={ZOMATO_LOGO_PATH} />
+            </svg>
+        );
+    }
+    return null;
+};
+
 function Dashboard() {
     // ── State ───────────────────────────────────────────────────────
     const [tables, setTables] = useState([]);
@@ -68,6 +90,9 @@ function Dashboard() {
     // True while the "Online" group is selected on the cashier screen. Swiggy/Zomato
     // open UNSELECTED — the cashier must pick one before billing (forced choice).
     const [onlineOpen, setOnlineOpen] = useState(false);
+    // Which partner dashboard (swiggy/zomato) the native till shell is currently
+    // showing below the table bar, so its chip reads as selected. null = none open.
+    const [activeOnlinePlatform, setActiveOnlinePlatform] = useState(null);
     // Customer phone for a PHONE order (required; printed bold on the bill) and an
     // optional customer name below it. A returning number auto-fills the name.
     const [customerPhone, setCustomerPhone] = useState("");
@@ -547,6 +572,7 @@ function Dashboard() {
     // Tell the shell to close the partner view and give the billing area back.
     // A no-op when nothing is open, so it is safe to call on any billing action.
     const hideOnlineShell = () => {
+        setActiveOnlinePlatform(null);
         if (!inShell()) return;
         try { window.chrome.webview.postMessage({ type: "online-hide" }); } catch (e) { /* noop */ }
     };
@@ -807,26 +833,31 @@ function Dashboard() {
     };
     const pickOnline = (key) => { setChannel(key); setOnlineOpen(true); };
 
-    // The "Online" chip. Inside the native till shell we open the Swiggy/Zomato
-    // PARTNER dashboards BELOW the table bar (header + tables stay visible; the
-    // shell shows the partner pages in the billing area, and when staff print an
-    // order there it is captured and booked automatically). We hand the shell the
-    // Y where the billing area starts so it splits exactly below the table bar.
-    // In an ordinary browser there is no shell, so we fall back to manual billing.
-    const handleOnlineChip = (onlineList) => {
-        const platforms = (onlineList || [])
-            .map((c) => String(c.key).toLowerCase())
-            .filter((k) => k === "swiggy" || k === "zomato");
-        if (inShell() && platforms.length) {
+    // A Swiggy / Zomato chip in the table bar. Inside the native till shell it is a
+    // TOGGLE that opens that partner's dashboard BELOW the table bar (header +
+    // tables stay visible and usable; when staff print an order there it is
+    // captured and booked automatically) — tapping the open one again closes it.
+    // We hand the shell the Y where the billing area starts so the partner view
+    // splits exactly below the table bar. In an ordinary browser there is no
+    // shell, so the chip falls back to manual online billing for that platform.
+    const handlePartnerChip = async (key) => {
+        if (inShell()) {
+            if (activeOnlinePlatform === key) { hideOnlineShell(); return; }  // toggle off
+            const platforms = onlineChannels
+                .map((c) => String(c.key).toLowerCase())
+                .filter((k) => k === "swiggy" || k === "zomato");
             let top = 150;
             try {
                 const el = document.querySelector(".pos-body");
                 if (el) top = Math.round(el.getBoundingClientRect().top);
             } catch (e) { /* use the fallback */ }
-            window.chrome.webview.postMessage({ type: "online-show", platforms, top });
+            window.chrome.webview.postMessage({ type: "online-show", platforms, active: key, top });
+            setActiveOnlinePlatform(key);
             return;
         }
-        handleOnlineGroup(onlineList);
+        // Plain browser: manual online billing for this platform.
+        if (!onlineOpen) await handleOnlineGroup(onlineChannels);
+        pickOnline(key);
     };
 
     // The channel tag ("source") and order_type for whatever is selected right now.
@@ -1701,29 +1732,24 @@ function Dashboard() {
                             <span className="pos-tchip-state">{channelLabel(c.key)}</span>
                         </button>
                     ))}
-                    {onlineChannels.length > 0 && (
-                        <button
-                            className={`pos-tchip channel ch-online${!selectedTable && onlineActive ? " sel" : ""}`}
-                            onClick={() => handleOnlineChip(onlineChannels)}
-                            title="Online delivery — Swiggy / Zomato"
-                        >
-                            <span className="pos-tchip-name">🛵</span>
-                            <span className="pos-tchip-state">{onlinePicked ? CHANNEL_BY_KEY[channel].label : "Online"}</span>
-                        </button>
-                    )}
-                    {onlineActive && onlineChannels.length > 1 && (
-                        <div className="pos-online-pick">
-                            {onlineChannels.map((c) => (
-                                <button
-                                    key={c.key}
-                                    className={`pos-online-opt${channel === c.key ? " sel" : ""}`}
-                                    onClick={() => pickOnline(c.key)}
-                                >
-                                    {c.icon} {c.label}
-                                </button>
-                            ))}
-                        </div>
-                    )}
+                    {/* Swiggy / Zomato — each its own toggle chip. In the till shell
+                        it opens that partner's dashboard below the tables; in a
+                        browser it starts manual online billing for that platform. */}
+                    {onlineChannels.map((c) => {
+                        const sel = activeOnlinePlatform === c.key ||
+                            (!selectedTable && !activeOnlinePlatform && onlineOpen && channel === c.key);
+                        return (
+                            <button
+                                key={c.key}
+                                className={`pos-tchip channel ch-${c.key}${sel ? " sel" : ""}`}
+                                onClick={() => handlePartnerChip(c.key)}
+                                title={`${c.label} delivery orders`}
+                            >
+                                <span className="pos-tchip-name"><PartnerLogo platform={c.key} /></span>
+                                <span className="pos-tchip-state">{c.label}</span>
+                            </button>
+                        );
+                    })}
                     {/* Parked (held) counter/bill-only orders — tap to resume, ✕ to discard. */}
                     {heldOrders.map((h, i) => (
                         <button key={h.id} className="pos-tchip hold" onClick={() => resumeHeldOrder(h)} title="Resume this held order">
