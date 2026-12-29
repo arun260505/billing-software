@@ -540,8 +540,20 @@ function Dashboard() {
         }
     };
 
+    // Running inside the native till shell (InWallzTill.exe)? Only there can we
+    // open the Swiggy/Zomato partner view.
+    const inShell = () =>
+        typeof window !== "undefined" && window.chrome && window.chrome.webview;
+    // Tell the shell to close the partner view and give the billing area back.
+    // A no-op when nothing is open, so it is safe to call on any billing action.
+    const hideOnlineShell = () => {
+        if (!inShell()) return;
+        try { window.chrome.webview.postMessage({ type: "online-hide" }); } catch (e) { /* noop */ }
+    };
+
     const handleSelectTable = async (table) => {
         if (blockIfParcelLocked()) return;
+        hideOnlineShell();
         setSelectedTable(table);
         setBillOnly(false);   // a table order always goes to the kitchen
         setChannel(null);     // a table is dine-in, not a counter channel
@@ -725,6 +737,7 @@ function Dashboard() {
     const handleChangeTable = async () => {
         if (blockIfParcelLocked()) return;
         if (!okToSwitchOrderType()) return;
+        hideOnlineShell();
         setSelectedTable(null);
         setBillOnly(false);
         setChannel(null);
@@ -742,6 +755,7 @@ function Dashboard() {
     const handleBillOnly = async () => {
         if (blockIfParcelLocked()) return;
         if (!okToSwitchOrderType()) return;
+        hideOnlineShell();
         setSelectedTable(null);
         setChannel(null);
         setOnlineOpen(false);
@@ -759,6 +773,7 @@ function Dashboard() {
     const handleChannel = async (key) => {
         if (blockIfParcelLocked()) return;
         if (!okToSwitchOrderType()) return;
+        hideOnlineShell();
         setSelectedTable(null);
         setBillOnly(false);
         setOnlineOpen(false);
@@ -791,6 +806,28 @@ function Dashboard() {
         await loadTables();
     };
     const pickOnline = (key) => { setChannel(key); setOnlineOpen(true); };
+
+    // The "Online" chip. Inside the native till shell we open the Swiggy/Zomato
+    // PARTNER dashboards BELOW the table bar (header + tables stay visible; the
+    // shell shows the partner pages in the billing area, and when staff print an
+    // order there it is captured and booked automatically). We hand the shell the
+    // Y where the billing area starts so it splits exactly below the table bar.
+    // In an ordinary browser there is no shell, so we fall back to manual billing.
+    const handleOnlineChip = (onlineList) => {
+        const platforms = (onlineList || [])
+            .map((c) => String(c.key).toLowerCase())
+            .filter((k) => k === "swiggy" || k === "zomato");
+        if (inShell() && platforms.length) {
+            let top = 150;
+            try {
+                const el = document.querySelector(".pos-body");
+                if (el) top = Math.round(el.getBoundingClientRect().top);
+            } catch (e) { /* use the fallback */ }
+            window.chrome.webview.postMessage({ type: "online-show", platforms, top });
+            return;
+        }
+        handleOnlineGroup(onlineList);
+    };
 
     // The channel tag ("source") and order_type for whatever is selected right now.
     // A table is dine-in (or a parcel table → Takeaway); a picked channel uses its
@@ -1667,7 +1704,7 @@ function Dashboard() {
                     {onlineChannels.length > 0 && (
                         <button
                             className={`pos-tchip channel ch-online${!selectedTable && onlineActive ? " sel" : ""}`}
-                            onClick={() => handleOnlineGroup(onlineChannels)}
+                            onClick={() => handleOnlineChip(onlineChannels)}
                             title="Online delivery — Swiggy / Zomato"
                         >
                             <span className="pos-tchip-name">🛵</span>

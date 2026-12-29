@@ -6,14 +6,15 @@
 // the installer's icon. It also drops the last browser chrome so it feels like a
 // real POS app.
 //
-// Online-orders sidebar (Swiggy/Zomato): the window can split into the till (left)
-// and a sidebar (right) that holds the Swiggy / Zomato PARTNER dashboards in their
-// own WebView2 panes (staff log in once; the session persists in the same user
-// data folder). When staff print an order on that dashboard, an injected hook
-// grabs the printout TEXT and hands it to the till page, which books it as a
-// Delivery bill via /api/online-orders/ingest. The sidebar only appears when the
-// till page asks for it (shops with Swiggy/Zomato switched on), so every other
-// till looks and behaves exactly as before.
+// Online orders (Swiggy/Zomato): the till page (its "Online" tab) can ask the
+// shell to show the Swiggy / Zomato PARTNER dashboards in the lower area, below
+// the till's header and table bar (which stay visible and usable), each in its
+// own WebView2 pane (staff log in once; the session persists in the same user
+// data folder). A "Back to Billing" button returns to the till. When
+// staff print an order on a dashboard, an injected hook grabs the printout TEXT
+// and hands it to the till page, which books it as a Delivery bill via
+// /api/online-orders/ingest. It only shows when the till page asks (shops with
+// Swiggy/Zomato on, inside this shell), so every other till is unchanged.
 //
 // Kept to C# 5 so it compiles with the in-box .NET Framework compiler (csc.exe),
 // no SDK needed. References the WebView2 SDK DLLs in .\lib and needs the Evergreen
@@ -122,9 +123,9 @@ namespace InWallzTill
 
             _split = new SplitContainer();
             _split.Dock = DockStyle.Fill;
-            _split.Orientation = Orientation.Vertical; // Panel1 = left, Panel2 = right
-            _split.FixedPanel = FixedPanel.Panel2;     // keep the sidebar width on resize
-            _split.Panel2Collapsed = true;             // hidden until asked for
+            _split.Orientation = Orientation.Horizontal; // Panel1 = top (till), Panel2 = bottom (partner)
+            _split.FixedPanel = FixedPanel.Panel1;       // keep the top till strip height on resize
+            _split.Panel2Collapsed = true;               // hidden until asked for
             _split.SplitterWidth = 4;
 
             _mainWeb = new WebView2();
@@ -182,22 +183,25 @@ namespace InWallzTill
         }
 
         // ── Messages from the till page (the main WebView) ──────────────────────
-        // { type: 'online-sidebar', platforms: ['swiggy','zomato'] }  -> show panes
-        // { type: 'online-sidebar-toggle' }                           -> hide/show
-        private async void OnMainMessage(object sender, CoreWebView2WebMessageReceivedEventArgs args)
+        // { type: 'online-show', platforms:['swiggy','zomato'], top: 150 } -> open
+        //     the partner dashboards in the lower area, BELOW the till's table bar
+        //     (the "Online" tab asks for this). 'top' is the CSS-pixel Y where the
+        //     till's billing area begins, so the split lands just under the tables.
+        // { type: 'online-hide' }                                          -> back
+        private void OnMainMessage(object sender, CoreWebView2WebMessageReceivedEventArgs args)
         {
             string json;
             try { json = args.WebMessageAsJson; }
             catch { return; }
             if (string.IsNullOrEmpty(json)) return;
 
-            if (json.IndexOf("online-sidebar-toggle", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (json.IndexOf("online-hide", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                if (_sidebarBuilt) _split.Panel2Collapsed = !_split.Panel2Collapsed;
+                HideOnline();
                 return;
             }
 
-            if (json.IndexOf("online-sidebar", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (json.IndexOf("online-show", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 var platforms = new List<string>();
                 // Deliberately simple: look for the platform names in the payload
@@ -205,12 +209,60 @@ namespace InWallzTill
                 if (json.IndexOf("swiggy", StringComparison.OrdinalIgnoreCase) >= 0) platforms.Add("swiggy");
                 if (json.IndexOf("zomato", StringComparison.OrdinalIgnoreCase) >= 0) platforms.Add("zomato");
                 if (platforms.Count == 0) return;
-
-                await EnsureSidebar(platforms);
-                _split.Panel2Collapsed = false;
-                try { _split.SplitterDistance = Math.Max(300, ClientSize.Width - SIDEBAR_WIDTH); }
-                catch { /* window too small; leave the default split */ }
+                ShowOnline(platforms, ParseTop(json));
             }
+        }
+
+        // Pull the "top" number (CSS px) out of the message. Crude on purpose, to
+        // avoid pulling a JSON parser into the csc build; falls back to 150.
+        private static int ParseTop(string json)
+        {
+            try
+            {
+                int i = json.IndexOf("\"top\"", StringComparison.OrdinalIgnoreCase);
+                if (i < 0) return 150;
+                i = json.IndexOf(':', i);
+                if (i < 0) return 150;
+                i++;
+                while (i < json.Length && (json[i] == ' ' || json[i] == '\t')) i++;
+                int start = i;
+                while (i < json.Length && (char.IsDigit(json[i]) || json[i] == '-')) i++;
+                int val;
+                if (int.TryParse(json.Substring(start, i - start), out val)) return val;
+            }
+            catch { }
+            return 150;
+        }
+
+        // Show the partner dashboards in the lower pane, keeping the till's header
+        // and table bar visible in the top pane. 'topCss' is where the till's
+        // billing area starts, converted to device pixels for the splitter.
+        private async void ShowOnline(List<string> platforms, int topCss)
+        {
+            await EnsureSidebar(platforms);
+            try
+            {
+                _split.Panel1Collapsed = false;
+                _split.Panel2Collapsed = false;
+
+                int dist = topCss;
+                try { dist = (int)Math.Round(topCss * (_mainWeb.DeviceDpi / 96.0)); }
+                catch { }
+
+                int max = _split.Height - 120;
+                if (max < 80) max = 80;
+                if (dist < 60) dist = 60;
+                if (dist > max) dist = max;
+                _split.SplitterDistance = dist;
+            }
+            catch { }
+        }
+
+        // Return to billing: hide the partner view so the till fills the window.
+        private void HideOnline()
+        {
+            try { _split.Panel1Collapsed = false; _split.Panel2Collapsed = true; }
+            catch { }
         }
 
         // Build the sidebar (once) with a tab + partner WebView2 per platform.
@@ -218,9 +270,32 @@ namespace InWallzTill
         {
             if (!_sidebarBuilt)
             {
+                // Fill control first, then the top bar, so the bar docks above the tabs.
                 _tabs = new TabControl();
                 _tabs.Dock = DockStyle.Fill;
                 _split.Panel2.Controls.Add(_tabs);
+
+                var bar = new Panel();
+                bar.Dock = DockStyle.Top;
+                bar.Height = 46;
+                bar.BackColor = Color.FromArgb(17, 24, 39);
+                var back = new Button();
+                back.Text = "\u2190  Back to Billing";
+                back.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+                back.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+                back.Width = 190;
+                back.Height = 34;
+                back.Left = 8;
+                back.Top = 6;
+                back.FlatStyle = FlatStyle.Flat;
+                back.FlatAppearance.BorderSize = 0;
+                back.ForeColor = Color.White;
+                back.BackColor = Color.FromArgb(55, 65, 81);
+                back.Cursor = Cursors.Hand;
+                back.Click += delegate { HideOnline(); };
+                bar.Controls.Add(back);
+                _split.Panel2.Controls.Add(bar);
+
                 _sidebarBuilt = true;
             }
 

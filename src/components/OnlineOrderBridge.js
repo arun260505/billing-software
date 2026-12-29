@@ -1,18 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import onlineOrderService from "../services/onlineOrderService";
-import printerSettingService from "../services/printerSettingService";
 
 // OnlineOrderBridge — the glue between the native till shell (InWallzTill.exe) and
-// the Swiggy/Zomato sidebar it can show.
+// the Swiggy/Zomato partner view it can show full-width.
 //
-//   1. If we're running INSIDE the shell (WebView2) and this shop has Swiggy/Zomato
-//      switched on, tell the shell to open the sidebar for those platforms.
-//   2. When staff print an order on the partner dashboard, the shell captures the
-//      printout TEXT and posts it here; we book it via /api/online-orders/ingest
-//      and show the result (or, if items aren't linked yet, say which ones).
+// Opening the partner view is driven by the cashier's "Online" tab (it posts
+// { type: 'online-show', platforms } to the shell). This component only handles
+// the way BACK: when staff print an order on a partner dashboard, the shell
+// captures the printout TEXT and posts it here, and we book it via
+// /api/online-orders/ingest and show the result (or, if items aren't linked yet,
+// say which ones).
 //
-// Does nothing in an ordinary browser or on a shop with no online channels, so it
-// is safe to mount everywhere.
+// Does nothing in an ordinary browser, so it is safe to mount everywhere.
 
 const inShell = () =>
     typeof window !== "undefined" && window.chrome && window.chrome.webview;
@@ -21,8 +20,6 @@ const label = (p) => (String(p).toLowerCase() === "swiggy" ? "Swiggy" : "Zomato"
 
 export default function OnlineOrderBridge() {
     const [toast, setToast] = useState(null);       // { kind, text }
-    const [hasSidebar, setHasSidebar] = useState(false);
-    const announced = useRef(false);
     const lastCapture = useRef({ text: "", at: 0 });
 
     const showToast = useCallback((kind, text) => {
@@ -30,35 +27,7 @@ export default function OnlineOrderBridge() {
         window.setTimeout(() => setToast((t) => (t && t.text === text ? null : t)), 6000);
     }, []);
 
-    // 1. Ask the shell to open the sidebar once we know which platforms are on.
-    useEffect(() => {
-        if (!inShell()) return undefined;
-
-        const tryAnnounce = async () => {
-            if (announced.current) return;
-            if (!localStorage.getItem("token")) return; // wait until logged in
-            try {
-                const res = await printerSettingService.getPrinterSetting();
-                const ch = String(res.data?.data?.setting?.order_channels || "")
-                    .split(",")
-                    .map((s) => s.trim().toLowerCase());
-                const platforms = ["swiggy", "zomato"].filter((p) => ch.includes(p));
-                announced.current = true; // read succeeded — announce once per session
-                if (platforms.length) {
-                    window.chrome.webview.postMessage({ type: "online-sidebar", platforms });
-                    setHasSidebar(true);
-                }
-            } catch (e) {
-                /* no token yet / transient — the interval retries */
-            }
-        };
-
-        tryAnnounce();
-        const timer = window.setInterval(tryAnnounce, 10000);
-        return () => window.clearInterval(timer);
-    }, []);
-
-    // 2. Receive a captured printout and book it.
+    // Receive a captured printout from the partner view and book it.
     useEffect(() => {
         if (!inShell()) return undefined;
 
@@ -111,29 +80,10 @@ export default function OnlineOrderBridge() {
         };
     }, [showToast]);
 
-    const toggleSidebar = () => {
-        if (inShell()) window.chrome.webview.postMessage({ type: "online-sidebar-toggle" });
-    };
-
     if (!inShell()) return null;
 
     return (
         <>
-            {hasSidebar && (
-                <button
-                    type="button"
-                    onClick={toggleSidebar}
-                    title="Show / hide the Swiggy / Zomato panel"
-                    style={{
-                        position: "fixed", right: 12, bottom: 12, zIndex: 9000,
-                        padding: "8px 12px", borderRadius: 999, border: "none",
-                        background: "#1f2937", color: "#fff", fontSize: 13, cursor: "pointer",
-                        boxShadow: "0 2px 8px rgba(0,0,0,0.25)",
-                    }}
-                >
-                    ⇄ Online
-                </button>
-            )}
             {toast && (
                 <div
                     role="status"
