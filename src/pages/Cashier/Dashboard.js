@@ -1770,8 +1770,6 @@ function Dashboard() {
     // Swiggy/Zomato collapse into one "Online" chip; everything else is its own chip.
     const onlineChannels = orderChannels.filter((c) => c.group === "online");
     const singleChannels = orderChannels.filter((c) => c.group !== "online");
-    const onlineActive = onlineOpen;                 // online group selected on screen
-    const onlinePicked = onlineOpen && Boolean(channel);  // a platform has been chosen
     const availableCount = tables.filter((t) => t.status === "FREE").length;
     // grandTotal already includes tax and service (see cartTotals above).
     const displayTotal   = grandTotal;
@@ -2054,7 +2052,7 @@ function Dashboard() {
                                 autoComplete="off"
                                 placeholder="Enter mobile number"
                                 value={customerPhone}
-                                onChange={(e) => setCustomerPhone(e.target.value.replace(/[^\d +\-]/g, "").slice(0, 20))}
+                                onChange={(e) => setCustomerPhone(e.target.value.replace(/[^\d +-]/g, "").slice(0, 20))}
                                 onFocus={() => setPhoneFocused(true)}
                                 onBlur={() => setTimeout(() => setPhoneFocused(false), 180)}
                             />

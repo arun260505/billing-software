@@ -1087,6 +1087,7 @@ function TabPrintersKitchen() {
 // Printers & Kitchen → Order Types. (Enabling the channel itself stays there;
 // this tab is only the item links, the one genuinely new piece.)
 // ═══════════════════════════════════════════════════════════════
+// eslint-disable-next-line no-unused-vars
 function TabOnlineItems() {
     const [enabledPlatforms, setEnabledPlatforms] = useState([]);
     const [mappings, setMappings] = useState([]);
