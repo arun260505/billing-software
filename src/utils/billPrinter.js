@@ -421,7 +421,6 @@ export function generateBillHtml({ order = {}, restaurant = {}, format = {} }) {
         const custLocal = order.customer_locality || "";
         const cashierName = order.cashier_name || order.cashier || "";
         const waiterName = order.waiter_name || order.waiter || "";
-        const gpay = restaurant.gpay_number || order.gpay_number || "";
 
         let an = "";
         // Header
@@ -486,7 +485,8 @@ export function generateBillHtml({ order = {}, restaurant = {}, format = {} }) {
         an += anRule;
         // Footer
         an += `<div style="text-align: center; font-size: ${AN.foot}; line-height: 1.4;">`;
-        if (isPhone && gpay) an += `<div style="margin-bottom: 3px;">Pay via GPay / UPI: ${escapeHtml(gpay)}</div>`;
+        // GPay/UPI appears on the WhatsApp message only (delivery customers pay
+        // there); it is deliberately NOT printed on the thermal bill.
         if (cfg.footer_text && cfg.footer_text.trim()) an += `<div>${escapeHtml(cfg.footer_text)}</div>`;
         if (cfg.terms_text && cfg.terms_text.trim()) an += `<div style="margin-top: 2px;">${escapeHtml(cfg.terms_text)}</div>`;
         an += `</div>`;
