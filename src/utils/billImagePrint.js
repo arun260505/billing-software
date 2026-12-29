@@ -6,7 +6,7 @@
 // printer as an ESC/POS raster instead of as text.
 //
 // Flow: generateBillHtml -> hidden DOM -> html2canvas -> 1-bit bitmap -> POST
-// /api/print-image. The backend wraps it in GS v 0 and spools it to the cashier
+// /api/print/image. The backend wraps it in GS v 0 and spools it to the cashier
 // printer. If ANYTHING here fails, the caller falls back to the text path, so a
 // bill is never lost to a rendering problem.
 
@@ -17,9 +17,17 @@ import { generateBillHtml } from "./billPrinter";
 // Printable dots across the roll, and the on-screen design width the bill HTML
 // is laid out at (its container max-width). The scale between them is the render
 // DPI multiplier that keeps the text crisp.
+//
+// `design` is deliberately NARROWER than the natural layout width so the whole
+// bill is scaled UP onto the paper — this is how Anandhi's bill gets the larger
+// "match our old POS" size. The source HTML carries `zoom: 1.35` for on-screen /
+// Chromium print, but html2canvas ignores CSS zoom, so we bake the same ~1.35x
+// enlargement in here instead by dividing the design width by 1.35
+// (320/1.35 ≈ 237, 230/1.35 ≈ 170). Bigger text = taller bill = a little slower
+// to print; that trade is intended. `dots` MUST stay the physical paper width.
 const ROLL = {
-    thermal: { dots: 576, design: 320 },
-    "thermal-58": { dots: 384, design: 230 },
+    thermal: { dots: 576, design: 237 },
+    "thermal-58": { dots: 384, design: 170 },
 };
 
 /** Pack a canvas into a 1-bit MSB-first bitmap at exactly `width` dots. */
@@ -83,7 +91,13 @@ export async function printBillImage({ order = {}, restaurant = {}, format = {} 
         throw new Error("Image printing is not available here.");
     }
 
-    const html = generateBillHtml({ order, restaurant, format });
+    // html2canvas does NOT honor CSS `zoom`; worse, when a `zoom` is present it
+    // mis-lays out the text (adds large inter-word/letter gaps). The render WITHOUT
+    // zoom is the verified-correct one, so strip every zoom declaration first.
+    const html = generateBillHtml({ order, restaurant, format }).replace(
+        /zoom\s*:\s*[0-9.]+\s*;?/gi,
+        ""
+    );
 
     const host = document.createElement("div");
     host.setAttribute("aria-hidden", "true");
@@ -94,8 +108,10 @@ export async function printBillImage({ order = {}, restaurant = {}, format = {} 
     document.body.appendChild(host);
 
     try {
-        // Let layout settle (fonts, line wrapping) before snapshotting.
-        await new Promise((r) => setTimeout(r, 40));
+        // Let the browser finish ONE layout pass (fonts are web-safe + already
+        // loaded, so no fixed wait is needed) — a double rAF flushes layout and
+        // returns as soon as it's ready, shaving the old fixed delay off print.
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
         const canvas = await html2canvas(host, {
             backgroundColor: "#ffffff",
@@ -104,10 +120,17 @@ export async function printBillImage({ order = {}, restaurant = {}, format = {} 
             windowWidth: roll.design,
             logging: false,
             useCORS: true,
+            // No external images to wait on (the Anandhi bill has no logo), so don't
+            // let html2canvas stall on an image fetch — start the raster sooner.
+            imageTimeout: 0,
         });
 
         const mono = canvasToMono(canvas, roll.dots);
-        const res = await api.post("/print-image", {
+        // Route is POST /api/print/image (printRoutes mounted at /api/print +
+        // router.post("/image")). api baseURL already ends in /api, so the path
+        // here must be "/print/image" — NOT "/print-image", which 404s and makes
+        // the whole image bill fall back silently to the printer's built-in font.
+        const res = await api.post("/print/image", {
             target: "cashier",
             width: mono.width,
             height: mono.height,
@@ -121,5 +144,3 @@ export async function printBillImage({ order = {}, restaurant = {}, format = {} 
         try { document.body.removeChild(host); } catch (_) { /* already gone */ }
     }
 }
-
-export default { printBillImage };

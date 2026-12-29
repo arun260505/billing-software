@@ -430,16 +430,21 @@ export function generateBillHtml({ order = {}, restaurant = {}, format = {} }) {
         if (cfg.show_phone && restaurant.mobile && String(restaurant.mobile).trim()) an += `<div style="font-size: ${AN.addr};">Ph: ${escapeHtml(restaurant.mobile)}</div>`;
         an += `</div>`;
         an += anRule;
-        // Customer block
-        an += `<div style="font-size: ${AN.body}; line-height: 1.5;">`;
-        an += `<div>Name:${custName ? " " + escapeHtml(custName) : ""}</div>`;
-        if (isPhone) {
-            if (custPhone) an += `<div>Mobile: ${escapeHtml(custPhone)}</div>`;
-            if (custAddr) an += `<div>Address: ${escapeHtml(custAddr)}</div>`;
-            if (custLocal) an += `<div>Locality: ${escapeHtml(custLocal)}</div>`;
+        // Customer block — only when there's something to show. A counter bill has
+        // no customer, so the whole block (and its divider) is skipped: no empty
+        // "Name:" line. Phone orders always show it; any order carrying a name shows
+        // the name.
+        if (isPhone || custName) {
+            an += `<div style="font-size: ${AN.body}; line-height: 1.5;">`;
+            if (custName) an += `<div>Name: ${escapeHtml(custName)}</div>`;
+            if (isPhone) {
+                if (custPhone) an += `<div>Mobile: ${escapeHtml(custPhone)}</div>`;
+                if (custAddr) an += `<div>Address: ${escapeHtml(custAddr)}</div>`;
+                if (custLocal) an += `<div>Locality: ${escapeHtml(custLocal)}</div>`;
+            }
+            an += `</div>`;
+            an += anRule;
         }
-        an += `</div>`;
-        an += anRule;
         // Date / type / cashier / bill no
         an += `<div style="font-size: ${AN.body}; line-height: 1.5;">`;
         if (cfg.show_date) an += `<div style="display: flex; justify-content: space-between;"><span>Date: ${dateStr}</span><span style="font-weight: 700;">${escapeHtml(typeLabel)}</span></div>`;

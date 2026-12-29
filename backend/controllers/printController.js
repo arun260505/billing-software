@@ -99,7 +99,7 @@ exports.print = (req, res) => {
     });
 };
 
-// POST /api/print-image  { target, width, height, mono: base64(1-bit bitmap) }
+// POST /api/print/image  { target, width, height, mono: base64(1-bit bitmap) }
 //
 // The till renders the bill to an image (so it prints in the app's own font,
 // matching the on-screen preview, instead of the printer's blocky built-in
@@ -108,39 +108,56 @@ exports.print = (req, res) => {
 // /api/print) if this path is unavailable or fails.
 exports.printImage = (req, res) => {
     const restaurantId = req.user.restaurant_id;
+    const b = req.body || {};
+    const IMG = "[print-image]";
+    // Log every request so the till's server.log shows the full image-print path,
+    // not just hard failures. Any reject below also gets logged with its reason.
+    console.log(
+        `${IMG} request rid=${restaurantId} target=${b.target} ` +
+        `width=${b.width} height=${b.height} monoLen=${(b.mono || "").length}`
+    );
+    const reject = (msg, code) => {
+        console.log(`${IMG} REJECT ${code}: ${msg}`);
+        return error(res, msg, code);
+    };
+
     if (!restaurantId) {
-        return error(res, "Restaurant context required.", 400);
+        return reject("Restaurant context required.", 400);
     }
 
-    const { target, width, height, mono } = req.body || {};
+    const { target, width, height, mono } = b;
 
     if (!TARGETS.includes(target)) {
-        return error(res, `target must be one of: ${TARGETS.join(", ")}.`, 400);
+        return reject(`target must be one of: ${TARGETS.join(", ")}.`, 400);
     }
     if (!RASTER_WIDTHS.includes(Number(width))) {
-        return error(res, "Unsupported receipt width.", 400);
+        return reject("Unsupported receipt width.", 400);
     }
     const h = Number(height);
     if (!Number.isInteger(h) || h < 1 || h > MAX_RASTER_HEIGHT) {
-        return error(res, "Bad receipt height.", 400);
+        return reject("Bad receipt height.", 400);
     }
     if (typeof mono !== "string" || !mono) {
-        return error(res, "Nothing to print.", 400);
+        return reject("Nothing to print.", 400);
     }
 
     let data;
     try {
         data = Buffer.from(mono, "base64");
     } catch (_) {
-        return error(res, "Bad image data.", 400);
+        return reject("Bad image data.", 400);
     }
     const bytesPerRow = Math.ceil(Number(width) / 8);
     if (data.length !== bytesPerRow * h) {
-        return error(res, "Image data size does not match width/height.", 400);
+        return reject(
+            `Image data size does not match width/height. ` +
+            `got=${data.length} expected=${bytesPerRow * h}`,
+            400
+        );
     }
 
     if (!directPrint.canPrint()) {
-        return error(res, "This server cannot print directly — it is not the till PC.", 501);
+        return reject("This server cannot print directly — it is not the till PC.", 501);
     }
 
     printerSettingModel.getPrinterSetting(restaurantId, (err, result) => {
@@ -149,8 +166,9 @@ exports.printImage = (req, res) => {
         const setting = result.setting || {};
         const { name, label } = resolvePrinter(setting, target);
         if (!name) {
-            return error(res, `No ${label} is set. Choose one on the cashier's Printer page.`, 409);
+            return reject(`No ${label} is set. Choose one on the cashier's Printer page.`, 409);
         }
+        console.log(`${IMG} printing to "${name}" (${label}) ${width}x${h}`);
 
         let bytes;
         try {
