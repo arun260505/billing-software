@@ -1,0 +1,75 @@
+/* ==========================================================================
+   Online & Delivery Orders — per-channel breakdown (owner Dashboard section)
+   ========================================================================== */
+
+.ad-online{
+    display:flex;
+    flex-direction:column;
+}
+
+.ad-online-list{
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    margin-top:6px;
+}
+
+.ad-online-row{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding:9px 11px;
+    border-radius:9px;
+    background:#F8FAFC;
+}
+
+.ad-online .ad-dot{
+    width:9px;
+    height:9px;
+    border-radius:50%;
+    flex:0 0 auto;
+}
+
+.ad-online-label{
+    flex:1;
+    color:#475569;
+    font-size:13.5px;
+    font-weight:600;
+}
+
+.ad-online-count{
+    color:#334155;
+    font-size:13px;
+    font-weight:600;
+    min-width:72px;
+    text-align:right;
+}
+
+.ad-online-count small{
+    color:#94A3B8;
+    font-weight:500;
+}
+
+.ad-online-amt{
+    color:#0F172A;
+    font-size:14px;
+    font-weight:700;
+    min-width:72px;
+    text-align:right;
+}
+
+/* ── Total row ─────────────────────────────────────────────── */
+
+.ad-online-total{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    margin-top:8px;
+    padding:10px 11px 2px;
+    border-top:1px solid #E2E8F0;
+}
+
+.ad-online-total .ad-online-label{
+    color:#0F172A;
+    font-weight:700;
+}

@@ -12,6 +12,7 @@ import QuickActions from "../../components/Admin/QuickActions";
 import NotificationPanel from "../../components/Admin/NotificationPanel";
 import PrinterStatus from "../../components/Admin/PrinterStatus";
 import WaiterActivity from "../../components/Admin/WaiterActivity";
+import OnlineOrders from "../../components/Admin/OnlineOrders";
 
 import {
   getDashboardSummary,
@@ -19,7 +20,8 @@ import {
   getTopItems,
   getRecentOrders,
   getSalesChart,
-  getWaiterActivity
+  getWaiterActivity,
+  getOnlineBreakdown
 } from "../../services/dashboardService";
 
 import authService from "../../services/authService";
@@ -45,6 +47,7 @@ function Dashboard() {
   const [summary, setSummary] = useState({});
   const [topItems, setTopItems] = useState([]);
   const [recentOrders, setRecentOrders] = useState([]);
+  const [onlineRows, setOnlineRows] = useState([]);
   const [, setHealth] = useState(null);
 
   const [hideValues, setHideValues] = useState(true);
@@ -69,16 +72,18 @@ function Dashboard() {
     if (!background) setLoading(true);
     setError(false);
     try {
-      const [summaryRes, healthRes, itemsRes, ordersRes] = await Promise.all([
+      const [summaryRes, healthRes, itemsRes, ordersRes, onlineRes] = await Promise.all([
         getDashboardSummary(),
         getDashboardHealth(),
         getTopItems(),
-        getRecentOrders()
+        getRecentOrders(),
+        getOnlineBreakdown()
       ]);
 
       if (summaryRes.data.success) setSummary(summaryRes.data.data || {});
       if (itemsRes.data.success) setTopItems(itemsRes.data.data || []);
       if (ordersRes.data.success) setRecentOrders(ordersRes.data.data || []);
+      if (onlineRes.data.success) setOnlineRows(onlineRes.data.data || []);
 
       if (healthRes.data.success) setHealth(healthRes.data.data);
     } catch (err) {
@@ -170,6 +175,12 @@ function Dashboard() {
   // (Swiggy / Zomato / Ownly in their order channels) — everyone else never sees
   // them.
   const onlineEnabled = /\b(swiggy|zomato|ownly)\b/i.test(String(summary.order_channels || ""));
+
+  // Anandhi-style shops label a Phone order as "Delivery"; used by the online
+  // breakdown section's Phone row.
+  const isAnandhi = /anandhi\s*b[h]?avan/i.test(
+    String(summary.restaurant_name || user?.restaurant_name || "")
+  );
 
   const cardData = [
     {
@@ -302,6 +313,21 @@ function Dashboard() {
                     />
                   ))}
             </div>
+
+            {/* Online & delivery orders — only for shops with online enabled */}
+            {onlineEnabled && (
+              <div className="ad-grid">
+                <div className="ad-col ad-col-4">
+                  <OnlineOrders
+                    rows={onlineRows}
+                    orderChannels={summary.order_channels}
+                    isAnandhi={isAnandhi}
+                    hideValues={hideValues}
+                    loading={loading}
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Waiter activity */}
             <div className="ad-grid">

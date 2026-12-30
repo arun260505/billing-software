@@ -17,3 +17,4 @@ export const getTableStatus = () => api.get(`${API}/tables`);
 export const getSalesChart = (period) => api.get(`${API}/sales-chart`, { params: { period, date: todayLocal() } });
 export const getDashboardHealth = () => api.get(`${API}/health`);
 export const getWaiterActivity = () => api.get(`${API}/waiters`, { params: { date: todayLocal() } });
+export const getOnlineBreakdown = () => api.get(`${API}/online-breakdown`, { params: { date: todayLocal() } });

@@ -110,6 +110,20 @@ exports.getWaiterBoard = (req, res) => {
 
 };
 
+// GET /api/dashboard/online-breakdown — per-channel online/delivery orders for
+// today (Phone/Swiggy/Zomato/Ownly), for the owner Dashboard's delivery section.
+exports.getOnlineBreakdown = (req, res) => {
+
+    dashboardModel.getOnlineBreakdown(req.user.restaurant_id, pickDate(req.query.date), (err, result) => {
+
+        if (err) return error(res, err.message, 500);
+
+        return success(res, "Online order breakdown fetched.", result);
+
+    });
+
+};
+
 // Heartbeat for the Connection Status widget: verifies backend + database.
 exports.getHealth = (req, res) => {
 

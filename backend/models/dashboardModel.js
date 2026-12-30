@@ -479,6 +479,34 @@ const getWaiterBoard = (restaurantId, today, callback) => {
 
 };
 
+// Online / delivery orders for the open business day, broken down PER CHANNEL
+// (Phone + Swiggy + Zomato + Ownly). Feeds the owner Dashboard's "delivery
+// section": one row per channel with its order count and money. Same business-
+// day window + Cancelled exclusion as getSummary's online tiles, so the section
+// totals reconcile with the "Deliveries" / "Online Sales" headline cards.
+// Money is paid-only (grand_total of Paid orders), matching online_sales.
+const getOnlineBreakdown = (restaurantId, today, callback) => {
+
+    const D = dayLiteral(today);
+
+    const openWin = `COALESCE((SELECT opened_at FROM day_closures WHERE restaurant_id = ? AND deleted_at IS NULL ORDER BY (status = 'open') DESC, opened_at DESC LIMIT 1), ${D})`;
+
+    db.query(`
+        SELECT
+            source,
+            COUNT(*) AS orders,
+            IFNULL(SUM(CASE WHEN payment_status = 'Paid' THEN grand_total ELSE 0 END), 0) AS sales
+        FROM orders
+        WHERE restaurant_id = ?
+          AND created_at >= ${openWin}
+          AND deleted_at IS NULL
+          AND order_status <> 'Cancelled'
+          AND source IN ('Phone', 'Swiggy', 'Zomato', 'Ownly')
+        GROUP BY source
+    `, [restaurantId, restaurantId], callback);
+
+};
+
 // Trivial heartbeat used by the Connection Status widget — verifies the
 // database connection is alive (tenant-agnostic).
 const ping = (callback) => {
@@ -494,5 +522,6 @@ module.exports = {
     getSalesChart,
     getStylistBoard,
     getWaiterBoard,
+    getOnlineBreakdown,
     ping
 };

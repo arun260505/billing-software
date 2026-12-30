@@ -15,6 +15,8 @@ router.get("/recent-orders", dashboardController.getRecentOrders);
 router.get("/top-items", dashboardController.getTopItems);
 router.get("/tables", dashboardController.getTableStatus);
 router.get("/sales-chart", dashboardController.getSalesChart);
+// Per-channel online/delivery orders for today (owner Dashboard delivery section).
+router.get("/online-breakdown", dashboardController.getOnlineBreakdown);
 router.get("/health", dashboardController.getHealth);
 // Salon: today's customers / bills / sales per stylist (the live board).
 router.get("/stylists", dashboardController.getStylistBoard);
