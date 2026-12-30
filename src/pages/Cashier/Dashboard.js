@@ -101,9 +101,10 @@ function Dashboard() {
     // Which partner dashboard (swiggy/zomato) the native till shell is currently
     // showing below the table bar, so its chip reads as selected. null = none open.
     const [activeOnlinePlatform, setActiveOnlinePlatform] = useState(null);
-    // The platform (if any) with a new order waiting — its chip glows until the
-    // cashier opens/silences it. Driven by OnlineOrderBridge's alarm.
-    const [waitingPlatform, setWaitingPlatform] = useState(null);
+    // The platforms (if any) with a new order waiting — each one's chip glows
+    // until the cashier opens/silences it. A burst can leave several waiting at
+    // once. Driven by OnlineOrderBridge's alarm.
+    const [waitingPlatforms, setWaitingPlatforms] = useState([]);
     // Customer phone for a PHONE order (required; printed bold on the bill) and an
     // optional customer name below it. A returning number auto-fills the name.
     const [customerPhone, setCustomerPhone] = useState("");
@@ -901,10 +902,19 @@ function Dashboard() {
 
     // Glow the chip of a platform that has a new order waiting (alarm ringing).
     useEffect(() => {
-        const onWaiting = (e) => setWaitingPlatform((e && e.detail && e.detail.platform) || null);
+        const onWaiting = (e) => setWaitingPlatforms((e && e.detail && e.detail.platforms) || []);
         window.addEventListener("inwallz-order-waiting", onWaiting);
         return () => window.removeEventListener("inwallz-order-waiting", onWaiting);
     }, []);
+
+    // Tell the alarm engine which partner pane is open, so it mutes its OWN ring
+    // for that platform (that dashboard rings itself and you can see its orders)
+    // while still alarming for the others.
+    useEffect(() => {
+        window.dispatchEvent(new CustomEvent("inwallz-active-platform", {
+            detail: { platform: activeOnlinePlatform || null },
+        }));
+    }, [activeOnlinePlatform]);
 
     // The channel tag ("source") and order_type for whatever is selected right now.
     // A table is dine-in (or a parcel table → Takeaway); a picked channel uses its
@@ -1926,9 +1936,9 @@ function Dashboard() {
                         return (
                             <button
                                 key={c.key}
-                                className={`pos-tchip channel ch-${c.key}${sel ? " sel" : ""}${waitingPlatform === c.key ? " waiting" : ""}`}
+                                className={`pos-tchip channel ch-${c.key}${sel ? " sel" : ""}${waitingPlatforms.includes(c.key) ? " waiting" : ""}`}
                                 onClick={() => handlePartnerChip(c.key)}
-                                title={waitingPlatform === c.key ? `New ${c.label} order waiting!` : `${c.label} delivery orders`}
+                                title={waitingPlatforms.includes(c.key) ? `New ${c.label} order waiting!` : `${c.label} delivery orders`}
                             >
                                 <span className="pos-tchip-name"><PartnerLogo platform={c.key} /></span>
                                 <span className="pos-tchip-state">{c.label}</span>

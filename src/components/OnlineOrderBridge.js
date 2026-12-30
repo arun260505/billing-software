@@ -13,8 +13,10 @@ import { parseChannels } from "../utils/orderChannels";
 //     shell builds their dashboards HIDDEN and keeps them listening in the
 //     background. The alarm can then fire before the cashier ever opens the view.
 //  2. ALARM — when a partner dashboard signals a new order (the shell posts
-//     'online-alert'), ring a looping beep + show a banner until the cashier
-//     opens that partner's view (stop-on-open) or 2 minutes pass (safety).
+//     'online-alert'), ring a looping beep + show a banner. Several orders can
+//     pile up at once (a burst across platforms): each one blinks its own chip and
+//     the ring keeps going until EVERY one is opened (stop-on-open) or 2 min pass.
+//     No order is dropped just because another is already ringing.
 //  3. BOOK — when staff print an order on a partner dashboard, the shell captures
 //     the printout TEXT ('online-capture') and we book it via the ingest endpoint.
 
@@ -30,19 +32,23 @@ const label = (p) => {
 };
 
 const ALARM_COLOR = { swiggy: "#fc8019", zomato: "#e23744", ownly: "#ff297d" };
-const SAFETY_MS = 2 * 60 * 1000;   // stop ringing after 2 min even if nothing opened
+const SAFETY_MS = 2 * 60 * 1000;   // auto-drop one platform after 2 min even if nothing opened
 const BEEP_EVERY_MS = 1300;
 
 export default function OnlineOrderBridge() {
     const [toast, setToast] = useState(null);       // { kind, text }
-    const [alarm, setAlarm] = useState(null);        // { platform } while ringing
+    // Every platform with a new order still waiting to be opened. A burst across
+    // Swiggy + Zomato + Ownly piles up here — each blinks its own chip and the ring
+    // keeps going until ALL of them are opened/silenced (so none is missed).
+    const [waiting, setWaiting] = useState([]);      // ["swiggy", ...] while ringing
     const lastCapture = useRef({ text: "", at: 0 });
 
     // Alarm machinery kept in refs so the ringing survives re-renders.
     const audioRef = useRef(null);       // shared AudioContext
-    const beepRef = useRef(null);        // setInterval id
-    const safetyRef = useRef(null);      // setTimeout id
-    const alarmingRef = useRef(false);   // are we currently ringing?
+    const beepRef = useRef(null);        // the ONE shared beep interval (covers all platforms)
+    const waitingRef = useRef([]);       // live mirror of `waiting` for sync reads
+    const safetyRef = useRef({});        // platform -> its own 2-min auto-drop timer
+    const activePaneRef = useRef(null);  // the partner pane currently open (its own ring is muted)
 
     const showToast = useCallback((kind, text) => {
         setToast({ kind, text });
@@ -75,24 +81,56 @@ export default function OnlineOrderBridge() {
         } catch (e) { /* audio blocked — the banner still shows */ }
     }, []);
 
-    const stopAlarm = useCallback(() => {
-        alarmingRef.current = false;
-        if (beepRef.current) { window.clearInterval(beepRef.current); beepRef.current = null; }
-        if (safetyRef.current) { window.clearTimeout(safetyRef.current); safetyRef.current = null; }
-        setAlarm(null);
-    }, []);
+    // Push the current waiting list to the chips (every pending platform glows)
+    // and keep the single shared ring running exactly while something waits.
+    const emitWaiting = useCallback((next) => {
+        waitingRef.current = next;
+        setWaiting(next);
+        try {
+            window.dispatchEvent(new CustomEvent("inwallz-order-waiting", { detail: { platforms: next } }));
+        } catch (e) { /* noop */ }
+        if (next.length > 0 && !beepRef.current) {
+            beepOnce();
+            beepRef.current = window.setInterval(beepOnce, BEEP_EVERY_MS);
+        } else if (next.length === 0 && beepRef.current) {
+            window.clearInterval(beepRef.current);
+            beepRef.current = null;
+        }
+    }, [beepOnce]);
 
-    const startAlarm = useCallback((platform) => {
-        if (alarmingRef.current) return;             // already ringing — one alarm at a time
-        alarmingRef.current = true;
-        setAlarm({ platform });
-        beepOnce();
-        beepRef.current = window.setInterval(beepOnce, BEEP_EVERY_MS);
-        safetyRef.current = window.setTimeout(() => stopAlarm(), SAFETY_MS);
-    }, [beepOnce, stopAlarm]);
+    // Drop one platform (opened or timed out). The ring stops only once the LAST
+    // waiting platform is gone — the others keep blinking.
+    const dropWaiting = useCallback((platform) => {
+        const p = String(platform || "").toLowerCase();
+        // No-op unless this platform was ACTUALLY waiting. Opening a partner pane
+        // that has no pending order must not blank the waiting list — and must not
+        // stomp on any other source driving the chips (so the rest keep glowing).
+        if (!p || !waitingRef.current.includes(p)) return;
+        if (safetyRef.current[p]) { window.clearTimeout(safetyRef.current[p]); delete safetyRef.current[p]; }
+        emitWaiting(waitingRef.current.filter((x) => x !== p));
+    }, [emitWaiting]);
 
-    // Ask the shell to preload the enabled partner panes (background listening),
-    // and listen for new-order alerts + captured printouts it forwards.
+    // Silence everything at once (banner "Silence", logout).
+    const stopAll = useCallback(() => {
+        Object.keys(safetyRef.current).forEach((p) => window.clearTimeout(safetyRef.current[p]));
+        safetyRef.current = {};
+        emitWaiting([]);
+    }, [emitWaiting]);
+
+    // A new order on `platform` — add it to the ringing set (a repeat of one
+    // already waiting is ignored). Each platform gets its own 2-min safety drop.
+    const addWaiting = useCallback((platform) => {
+        const p = String(platform || "").toLowerCase();
+        if (!p || waitingRef.current.includes(p)) return;
+        // Mute OUR ring/blink for the pane you're currently viewing — that partner
+        // dashboard already rings itself and its orders are on your screen. Every
+        // OTHER platform still alarms so you know to switch to it.
+        if (p === activePaneRef.current) return;
+        safetyRef.current[p] = window.setTimeout(() => dropWaiting(p), SAFETY_MS);
+        emitWaiting([...waitingRef.current, p]);
+    }, [emitWaiting, dropWaiting]);
+
+    // Mount: preload enabled partners + listen for alerts and captured printouts.
     useEffect(() => {
         if (!inShell()) return undefined;
 
@@ -118,7 +156,7 @@ export default function OnlineOrderBridge() {
 
             // ── New-order alarm ────────────────────────────────────────────────
             if (d.type === "online-alert") {
-                startAlarm(String(d.platform || "").toLowerCase());
+                addWaiting(String(d.platform || "").toLowerCase());
                 return;
             }
 
@@ -169,42 +207,46 @@ export default function OnlineOrderBridge() {
             cancelled = true;
             try { window.chrome.webview.removeEventListener("message", onMessage); } catch (e) { /* noop */ }
         };
-    }, [showToast, startAlarm]);
+    }, [showToast, addWaiting]);
 
-    // Stop the alarm the moment a partner view is opened (by the banner's Open
-    // button OR by the cashier tapping the chip directly). Dashboard fires this.
+    // Opening/tapping a partner chip clears just THAT platform (the cashier is now
+    // handling it); any other waiting orders keep blinking and ringing.
     useEffect(() => {
-        const onOpened = () => stopAlarm();
+        const onOpened = (e) => dropWaiting(e && e.detail && e.detail.platform);
         window.addEventListener("inwallz-partner-opened", onOpened);
         return () => window.removeEventListener("inwallz-partner-opened", onOpened);
-    }, [stopAlarm]);
+    }, [dropWaiting]);
 
-    // Tell the table bar which platform has an order waiting, so its chip can
-    // glow while the alarm is ringing (and stop when it's opened/silenced).
+    // Track which partner pane is open (the Dashboard tells us), so addWaiting can
+    // mute the alarm for the platform you're currently viewing. If that platform
+    // is already ringing when you open it, drop it too (you're now on it).
     useEffect(() => {
-        window.dispatchEvent(new CustomEvent("inwallz-order-waiting", {
-            detail: { platform: alarm ? alarm.platform : null },
-        }));
-    }, [alarm]);
+        const onActive = (e) => {
+            const p = (e && e.detail && e.detail.platform) || null;
+            activePaneRef.current = p;
+            if (p) dropWaiting(p);
+        };
+        window.addEventListener("inwallz-active-platform", onActive);
+        return () => window.removeEventListener("inwallz-active-platform", onActive);
+    }, [dropWaiting]);
 
     // Clean up any running alarm on unmount (e.g. logout).
-    useEffect(() => () => stopAlarm(), [stopAlarm]);
+    useEffect(() => () => stopAll(), [stopAll]);
 
     if (!inShell()) return null;
 
+    const first = waiting[0];
     const openFromBanner = () => {
-        const platform = alarm && alarm.platform;
-        stopAlarm();
-        if (platform) {
-            window.dispatchEvent(new CustomEvent("inwallz-open-partner", { detail: { platform } }));
-        }
+        if (!first) return;
+        dropWaiting(first);
+        window.dispatchEvent(new CustomEvent("inwallz-open-partner", { detail: { platform: first } }));
     };
 
-    const alarmColor = (alarm && ALARM_COLOR[alarm.platform]) || "#111827";
+    const alarmColor = (first && ALARM_COLOR[first]) || "#111827";
 
     return (
         <>
-            {alarm && (
+            {waiting.length > 0 && (
                 <div
                     role="alert"
                     style={{
@@ -217,7 +259,11 @@ export default function OnlineOrderBridge() {
                     }}
                 >
                     <span style={{ fontSize: 20 }}>🔔</span>
-                    <span>New {label(alarm.platform)} order!</span>
+                    <span>
+                        {waiting.length === 1
+                            ? `New ${label(first)} order!`
+                            : `${waiting.length} new orders — ${waiting.map(label).join(", ")}`}
+                    </span>
                     <button
                         type="button"
                         onClick={openFromBanner}
@@ -227,12 +273,12 @@ export default function OnlineOrderBridge() {
                             cursor: "pointer",
                         }}
                     >
-                        Open
+                        {waiting.length > 1 ? `Open ${label(first)}` : "Open"}
                     </button>
                     <button
                         type="button"
-                        onClick={stopAlarm}
-                        title="Silence"
+                        onClick={stopAll}
+                        title="Silence all"
                         style={{
                             padding: "6px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.6)",
                             background: "transparent", color: "#fff", fontWeight: 700, fontSize: 14,
