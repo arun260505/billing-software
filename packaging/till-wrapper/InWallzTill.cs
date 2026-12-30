@@ -343,6 +343,13 @@ namespace InWallzTill
                     // (books the order) and the new-order alert hook (rings the till).
                     await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(CaptureScript(p));
                     await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(AlertScript(p));
+                    // Ownly signals new orders via a Windows OS push notification that
+                    // neither page JS nor the WebView2 SDK can intercept, AND it renders
+                    // its dashboard inside an OPEN shadow root. So for Ownly we watch the
+                    // ORDER LIST itself (deep-scanning through the shadow root) and ring
+                    // the existing alarm when a new order appears. See OrderWatchScript.
+                    if (p == "ownly")
+                        await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(OrderWatchScript(p));
                     web.CoreWebView2.WebMessageReceived += OnPaneMessage;
                     // Always grant the partner dashboards notification permission:
                     // Ownly (and the others) push new-order alerts through browser
@@ -515,6 +522,42 @@ namespace InWallzTill
                 "function logN(via,text){post('online-notif-log',{via:via,text:String(text==null?'':text).slice(0,300),at:Date.now()});}" +
                 "try{var ON=window.Notification;if(ON){var NN=function(a,b){try{var bd=(b&&b.body)?(' \\u2014 '+b.body):'';logN('notify',(a==null?'':a)+bd);ring('notify');}catch(e){}return new ON(a,b);};NN.permission=ON.permission;NN.requestPermission=function(){return ON.requestPermission.apply(ON,arguments);};window.Notification=NN;}}catch(e){}" +
                 "try{var seen=document.title;var fire=function(){var t=document.title||'';if(t!==seen){seen=t;logN('title',t);if(/\\(\\d+\\)|new order/i.test(t))ring('title');}};var mo=new MutationObserver(fire);var w=function(){var el=document.querySelector('title');if(el){mo.observe(el,{childList:true});}else{setTimeout(w,1500);}};w();}catch(e){}" +
+                "})();";
+        }
+
+        // Background NEW-ORDER watcher for the OWNLY pane. Two facts force this:
+        //  (1) Ownly signals a new order with a Windows OS *push* notification that
+        //      neither page JS (window.Notification) nor this WebView2 SDK can see,
+        //      so AlertScript never fires for it;
+        //  (2) Ownly renders its whole dashboard inside an OPEN shadow root (and some
+        //      same-origin iframes), so document.body.innerText doesn't reach it.
+        // So we deep-scan the pane (descending into open shadow roots + same-origin
+        // iframes) every few seconds and track each order as a (time + rupee amount)
+        // signature — stable across a New->Preparing status change. When a NEW
+        // signature appears after a short arm delay we post 'online-alert', which the
+        // till's existing alarm turns into the beep + Ownly chip blink (unchanged).
+        // Only the TOP frame runs it (the scan reaches into iframes itself). It also
+        // logs a one-time text snapshot + each new signature to the notif log, so the
+        // trigger can be verified / tuned from a real order without DevTools on site.
+        private static string OrderWatchScript(string platform)
+        {
+            return
+                "(function(){" +
+                "if(window.top!==window.self){return;}" +
+                "if(window.__inwallzOW){return;}window.__inwallzOW=true;" +
+                "var P='" + platform + "';" +
+                "function post(t,o){try{if(window.chrome&&window.chrome.webview){o.type=t;o.platform=P;window.chrome.webview.postMessage(o);}}catch(e){}}" +
+                "function logN(via,text){post('online-notif-log',{via:via,text:String(text==null?'':text).slice(0,600),at:Date.now()});}" +
+                // Collect text across the DOM, piercing OPEN shadow roots + same-origin iframes.
+                "function deep(root,parts,b){if(!root||b.n<=0){return;}var k=root.childNodes;for(var i=0;i<k.length;i++){if(b.n<=0){return;}var n=k[i];if(n.nodeType===3){var t=(n.nodeValue||'').replace(/\\s+/g,' ');if(t.replace(/\\s/g,'')){parts.push(t);b.n--;}}else if(n.nodeType===1){try{if(n.shadowRoot){deep(n.shadowRoot,parts,b);}}catch(e){}if(n.tagName==='IFRAME'){try{if(n.contentDocument&&n.contentDocument.body){deep(n.contentDocument.body,parts,b);}}catch(e){}}deep(n,parts,b);}}}" +
+                "function scan(){var parts=[];try{deep(document.body,parts,{n:6000});}catch(e){}return parts.join(' ');}" +
+                // An order signature = clock time + rupee amount (e.g. '8:17 AM 201.6').
+                "function sigs(txt){var re=/(\\d{1,2}:\\d{2}\\s*[AP]M)\\s*[^A-Za-z0-9]{0,6}(?:Rs\\.?|\\u20B9)\\s*([\\d,]+(?:\\.\\d+)?)/ig;var s={};var m;while((m=re.exec(txt))){s[(m[1]+' '+m[2]).replace(/\\s+/g,' ')]=1;}return s;}" +
+                "var seen={};var armed=false;var dumped=false;" +
+                // Arm after 12s so the orders already on screen at open don't ring.
+                "setTimeout(function(){armed=true;},12000);" +
+                "function tick(){try{var txt=scan();if(!dumped){dumped=true;logN('ownly-scan',txt.slice(0,600));}var s=sigs(txt);for(var k in s){if(!seen[k]){seen[k]=1;if(armed){logN('ownly-order',k);post('online-alert',{via:'orderlist'});}}}}catch(e){}}" +
+                "setTimeout(tick,3000);setInterval(tick,4000);" +
                 "})();";
         }
 
