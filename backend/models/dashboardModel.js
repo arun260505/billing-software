@@ -155,6 +155,22 @@ const getSummary = (restaurantId, today, callback) => {
              AND payment_date >= ${openWin}
              AND order_id IN (SELECT id FROM orders WHERE restaurant_id = ? AND order_status <> 'Cancelled' AND deleted_at IS NULL)) AS other_amount,
 
+            -- Bharath Pay + GPay as their OWN buckets (Anandhi uses these instead of
+            -- the generic UPI). 0 for shops that don't use them, so the donut only
+            -- shows a slice where there's money. Each '?' here is the same restaurant
+            -- id (params are derived by counting '?'), so adding these is binding-safe.
+            (SELECT IFNULL(SUM(CASE WHEN payment_method='Bharath Pay' THEN amount END),0) FROM payments
+             WHERE restaurant_id = ? AND payment_status='Success'
+             AND deleted_at IS NULL
+             AND payment_date >= ${openWin}
+             AND order_id IN (SELECT id FROM orders WHERE restaurant_id = ? AND order_status <> 'Cancelled' AND deleted_at IS NULL)) AS bharath_amount,
+
+            (SELECT IFNULL(SUM(CASE WHEN payment_method='GPay' THEN amount END),0) FROM payments
+             WHERE restaurant_id = ? AND payment_status='Success'
+             AND deleted_at IS NULL
+             AND payment_date >= ${openWin}
+             AND order_id IN (SELECT id FROM orders WHERE restaurant_id = ? AND order_status <> 'Cancelled' AND deleted_at IS NULL)) AS gpay_amount,
+
             -- Salon dashboard: distinct customers billed today, and stock
             -- items at or below their reorder level.
             (SELECT COUNT(DISTINCT customer_id) FROM orders

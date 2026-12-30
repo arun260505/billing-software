@@ -6,17 +6,24 @@ import useEscapeClose from "../../hooks/useEscapeClose";
 // to apply automatically — GST, service charge, a standing fee — are on the bill
 // already; the rest are the chips the cashier can add. A restaurant with none
 // configured bills the goods and nothing else.
-function TableBillModal({ table, items, menuItems, busy, charges = [], onSetQty, onRemoveGroup, onAddItem, onServe, onGenerate, onClose, defaultMethod = "Cash", twoStep = false, billed = false, onPrintBill }) {
+function TableBillModal({ table, items, menuItems, busy, charges = [], onSetQty, onRemoveGroup, onAddItem, onServe, onGenerate, onClose, defaultMethod = "Cash", payMethods, twoStep = false, billed = false, onPrintBill }) {
 
     // Esc closes this modal (src/hooks/useEscapeClose.js).
     useEscapeClose(onClose);
 
+    // The payment buttons. Per-shop: Anandhi uses Cash / Card / Bharath Pay / GPay
+    // (no UPI or Wallet); every other shop the standard set.
+    const PAY_METHODS = (Array.isArray(payMethods) && payMethods.length)
+        ? payMethods
+        : ["Cash", "Card", "UPI", "Wallet"];
     // Pre-selected method comes from Settings → Payments (e.g. UPI-first shops).
     const [method, setMethod] = useState(defaultMethod || "Cash");
     // Split payment: when on, the cashier allocates the total across several
     // methods (e.g. Cash + UPI). When off, one method covers the whole total.
     const [splitMode, setSplitMode] = useState(false);
-    const [splitAmounts, setSplitAmounts] = useState({ Cash: "", Card: "", UPI: "", Wallet: "" });
+    const [splitAmounts, setSplitAmounts] = useState(
+        () => PAY_METHODS.reduce((o, m) => { o[m] = ""; return o; }, {})
+    );
     const [adding, setAdding] = useState(false);
     const [search, setSearch] = useState("");
     // Anandhi two-step: the bill is PRINTED first (marks the table "Billed"),
@@ -79,7 +86,6 @@ function TableBillModal({ table, items, menuItems, busy, charges = [], onSetQty,
     const unservedCount = items.filter((it) => Number(it.served) !== 1).length;
     const canGenerate = !busy && groups.length > 0 && unservedCount === 0;
 
-    const PAY_METHODS = ["Cash", "Card", "UPI", "Wallet"];
 
     // When split mode is off, the whole total is paid with the single selected method.
     // When on, we collect the split {method, amount} lines that have a value > 0.

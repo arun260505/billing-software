@@ -369,6 +369,10 @@ function Dashboard() {
         restaurant_name: restaurantInfo?.restaurant_name || currentUser?.restaurant_name || ""
     });
     const askDelivery = isAnandhi;   // capture + print address/locality for these shops
+    // Anandhi's payment buttons: Cash / Card / Bharath Pay / GPay (no UPI or
+    // Wallet), default Bharath Pay. Every other shop keeps the standard set
+    // (undefined -> the modal's own default).
+    const payMethods = isAnandhi ? ["Cash", "Card", "Bharath Pay", "GPay"] : undefined;
     // Anandhi labels its order types Pickup / Delivery (delivery-first restaurant),
     // matching its bill. The stored source stays Counter / Phone; only the on-screen
     // wording changes, and only for this shop. Every other shop is unchanged.
@@ -2203,7 +2207,8 @@ function Dashboard() {
                     menuItems={allItems}
                     busy={tableBillBusy}
                     charges={charges}
-                    defaultMethod={isAnandhi ? "UPI" : paymentDefault}
+                    defaultMethod={isAnandhi ? "Bharath Pay" : paymentDefault}
+                    payMethods={payMethods}
                     onSetQty={handleTableBillSetQty}
                     onRemoveGroup={handleTableBillRemove}
                     onAddItem={handleTableBillAdd}
@@ -2221,7 +2226,8 @@ function Dashboard() {
                     restaurant={restaurantInfo}
                     format={billFormat}
                     charges={charges}
-                    defaultMethod={isAnandhi ? "UPI" : paymentDefault}
+                    defaultMethod={isAnandhi ? "Bharath Pay" : paymentDefault}
+                    payMethods={payMethods}
                     ensureOrder={createCounterOrder}
                     onClose={() => setShowBill(false)}
                     onSuccess={handlePaymentSuccess}

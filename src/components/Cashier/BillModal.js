@@ -25,14 +25,22 @@ const DELIVERY_CHARGE_NAME = "Delivery Charge";
 // and returns { order_id, order_number }. It runs only when payment is confirmed,
 // so the salon never leaves a draft/cancelled bill behind if the desk backs out.
 // Callers that already have an order (the restaurant counter/table) don't pass it.
-function BillModal({ order, restaurant, format, charges = [], onClose, onSuccess, onPrinted, delivery, onWhatsApp, defaultMethod = "Cash", ensureOrder }) {
+function BillModal({ order, restaurant, format, charges = [], onClose, onSuccess, onPrinted, delivery, onWhatsApp, defaultMethod = "Cash", payMethods, ensureOrder }) {
 
     // Esc closes this modal (src/hooks/useEscapeClose.js).
     useEscapeClose(onClose);
+    // The payment buttons. Per-shop: Anandhi uses Cash / Card / Bharath Pay / GPay
+    // (no UPI or Wallet); every other shop the standard set. The cashier screen
+    // knows the shop and passes the list.
+    const PAY_METHODS = (Array.isArray(payMethods) && payMethods.length)
+        ? payMethods
+        : ["Cash", "Card", "UPI", "Wallet"];
     // Pre-selected method comes from Settings → Payments (e.g. UPI-first shops).
     const [paymentMethod, setPaymentMethod] = useState(defaultMethod || "Cash");
     const [splitMode, setSplitMode] = useState(false);
-    const [splitAmounts, setSplitAmounts] = useState({ Cash: "", Card: "", UPI: "", Wallet: "" });
+    const [splitAmounts, setSplitAmounts] = useState(
+        () => PAY_METHODS.reduce((o, m) => { o[m] = ""; return o; }, {})
+    );
     const [loading, setLoading] = useState(false);
     // Phone-order delivery charge the cashier types in on this confirmation page.
     const [deliveryCharge, setDeliveryCharge] = useState("");
@@ -83,7 +91,6 @@ function BillModal({ order, restaurant, format, charges = [], onClose, onSuccess
         : null;
 
     const grandTotal = money(order.total + chargesTotal + deliveryAmt);
-    const PAY_METHODS = ["Cash", "Card", "UPI", "Wallet"];
 
     const parsedSplits = () =>
         PAY_METHODS

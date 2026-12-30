@@ -8,6 +8,8 @@ const money = (v) => `₹${Number(v || 0).toLocaleString("en-IN")}`;
 const METHOD_META = [
   { key: "cash", label: "Cash" },
   { key: "upi", label: "GPay / UPI" },
+  { key: "bharath", label: "Bharath Pay" },
+  { key: "gpay", label: "GPay" },
   { key: "card", label: "Card" },
   { key: "wallet", label: "Wallet" },
   { key: "other", label: "Other" }
@@ -16,6 +18,8 @@ const METHOD_META = [
 const COLORS = {
   cash: "#10B981",
   upi: "#2563EB",
+  bharath: "#E11D48",
+  gpay: "#0EA5E9",
   card: "#8B5CF6",
   wallet: "#F59E0B",
   other: "#64748B"
