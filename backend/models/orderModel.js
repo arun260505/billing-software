@@ -1149,7 +1149,7 @@ const recordPayment = (orderId, restaurantId, method, amount, remarks, callback)
                 : 1;
 
             const paymentNumber = `PAY-${datePart}-${String(sequence).padStart(4, "0")}`;
-            const allowed = ["Cash", "Card", "UPI", "Wallet", "Bank Transfer", "Split"];
+            const allowed = ["Cash", "Card", "UPI", "Wallet", "Bank Transfer", "Split", "Bharath Pay", "GPay"];
 
             db.query(
                 `INSERT INTO payments
