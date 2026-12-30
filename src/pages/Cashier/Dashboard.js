@@ -37,7 +37,7 @@ import { billTotals, autoChargesFor, money as roundMoney } from "../../utils/rat
 import { DEFAULT_KITCHEN_FORMAT } from "../../utils/kitchenPrinter";
 // Prints straight to the configured printer; falls back to the browser dialog
 // only when the till cannot print directly.
-import { printBillNow, printKotNow } from "../../utils/printDispatch";
+import { printBillNow, printKotNow, printRawNow } from "../../utils/printDispatch";
 import { isAnandhiShop } from "../../utils/billPrinter";
 import { isSalon } from "../../utils/businessType";
 import Reports from "../Admin/Reports";
@@ -162,6 +162,7 @@ function Dashboard() {
     const [editingBill, setEditingBill] = useState(null);        // the bill row
     const [editingBillItems, setEditingBillItems] = useState([]);
     const [editingBillCharged, setEditingBillCharged] = useState(0);  // amount already taken
+    const [editingBillReceipt, setEditingBillReceipt] = useState(null); // online: captured slip text
     const [billEditBusy, setBillEditBusy] = useState(false);
     // Guards order submission so a double-tap can't fire two orders.
     const [orderBusy, setOrderBusy] = useState(false);
@@ -1330,9 +1331,29 @@ function Dashboard() {
         setEditingBill(bill);
         setEditingBillCharged(Number(bill.paid_amount || bill.grand_total || 0));
         setEditingBillItems([]);
+        setEditingBillReceipt(null);
         // The menu is needed for "add a missed item".
         if (allItems.length === 0) loadAllItems();
         await refreshBillItems(bill.id);
+        // Online bills (Swiggy/Zomato/Ownly): pull the captured platform slip so
+        // the cashier can view / reprint it exactly as it came in.
+        if (["Swiggy", "Zomato", "Ownly"].includes(bill.source)) {
+            try {
+                const r = await getBill(bill.id);
+                setEditingBillReceipt((r.data && r.data.data && r.data.data.online_receipt) || null);
+            } catch (e) { /* view/reprint simply won't show */ }
+        }
+    };
+
+    // Reprint the captured online slip verbatim to the cashier printer.
+    const handleReprintSlip = async () => {
+        if (!editingBillReceipt) return;
+        try {
+            const r = await printRawNow(editingBillReceipt, "cashier");
+            if (r && r.direct === false) alert(r.reason || "Opened the print dialog for the slip.");
+        } catch (e) {
+            alert("Could not reprint the slip.");
+        }
     };
 
     const refreshBillItems = async (orderId) => {
@@ -1571,6 +1592,7 @@ function Dashboard() {
         setEditingBill(null);
         setEditingBillItems([]);
         setEditingBillCharged(0);
+        setEditingBillReceipt(null);
     };
 
     // Print the receipt (with the chosen payments) and settle the table.
@@ -2253,6 +2275,8 @@ function Dashboard() {
                     onSaveOnly={handleBillSaveOnly}
                     onReprintKot={handleReprintKotForBill}
                     onWhatsApp={isSalon() ? handleBillWhatsApp : undefined}
+                    onlineReceipt={editingBillReceipt}
+                    onReprintSlip={handleReprintSlip}
                     onClose={closeBillEdit}
                 />
             )}

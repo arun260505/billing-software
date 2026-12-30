@@ -100,6 +100,35 @@ export function printBillNow({ order = {}, restaurant = {}, format = {} }) {
     return textDispatch();
 }
 
+/**
+ * Reprint a verbatim block of text to the cashier printer — used to reprint a
+ * captured online slip (Swiggy/Zomato/Ownly) exactly as it came in. On a direct
+ * failure it opens the browser print dialog with the same text so the reprint is
+ * never lost.
+ */
+export function printRawNow(text, target = "cashier") {
+    const body = String(text || "");
+    return dispatch({
+        payload: body,
+        target,
+        buildText: (t) => t,
+        fallback: () => {
+            try {
+                const w = window.open("", "_blank", "width=380,height=600");
+                if (!w) return;
+                w.document.write(
+                    `<pre style="font:12px/1.35 monospace;white-space:pre-wrap;margin:8px">` +
+                    body.replace(/&/g, "&amp;").replace(/</g, "&lt;") +
+                    `</pre>`
+                );
+                w.document.close();
+                w.focus();
+                w.print();
+            } catch { /* ignore — the direct path already reported */ }
+        }
+    });
+}
+
 /** The kitchen ticket. Routes to the kitchen printer only on a two-printer setup. */
 export function printKotNow({ order = {}, restaurant = {}, format = {} }) {
     return dispatch({

@@ -183,9 +183,10 @@ const createOrder = (order, callback) => {
             notes,
             no_kitchen,
             customer_address,
-            customer_locality
+            customer_locality,
+            online_receipt
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     db.query(sql, [
@@ -212,7 +213,12 @@ const createOrder = (order, callback) => {
         // Phone-order delivery details (both optional). Saved so a returning
         // number auto-fills them next time, and printed on the bill.
         order.customer_address || null,
-        order.customer_locality || null
+        order.customer_locality || null,
+        // Verbatim captured online slip (Swiggy/Zomato/Ownly). NULL for normal
+        // bills. A LOCAL-only column on the till — the up-sync drops it if the
+        // cloud table doesn't carry it (syncEngine allowedColumns), so this never
+        // breaks sync whether or not the cloud has the column yet.
+        order.online_receipt || null
     ], callback);
 };
 
@@ -461,6 +467,9 @@ const getOrderDetails = (orderId, restaurantId, callback) => {
             oi.id,
             oi.menu_item_id,
             mi.item_name,
+            -- For an online line, oi.notes holds the EXACT slip name; the UI shows
+            -- it in place of the menu name for Swiggy/Zomato/Ownly bills.
+            oi.notes AS line_name,
             oi.quantity,
             oi.price,
             oi.total,
@@ -1408,6 +1417,7 @@ const getTodaysBills = (restaurantId, callback) => {
             o.order_number,
             o.order_type,
             o.source,
+            (o.online_receipt IS NOT NULL) AS has_slip,
             o.no_kitchen,
             o.item_edited,
             -- Cancelled bills are listed alongside settled ones. A cancelled
@@ -1478,6 +1488,9 @@ const getBillById = (orderId, restaurantId, callback) => {
             o.order_number,
             o.order_type,
             o.order_status,
+            o.source,
+            o.cust_name,
+            o.online_receipt,
             o.subtotal,
             o.discount,
             o.discount_percent,

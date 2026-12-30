@@ -143,7 +143,7 @@ exports.ingest = (req, res) => {
         if (err) return error(res, err.message, 500);
         onlineOrderModel.getMappings(restaurantId, platform, (mapErr, mapRows) => {
           if (mapErr) return error(res, mapErr.message, 500);
-          const { matched, unmatched } = onlineOrderModel.matchToMenu(parsed.items, menuRows, mapRows);
+          const { matched, unmatched } = onlineOrderModel.matchToMenu(parsed.items, menuRows, mapRows, platform);
 
         // Totals come straight from the printout — the platform's amount IS the
         // sale (their rates differ from the counter), so we don't re-price.
@@ -186,6 +186,9 @@ exports.ingest = (req, res) => {
             grand_total,
             no_kitchen: 1, // no InWallz KOT — the platform's own ticket already printed
             notes: `${label(platform)} #${ref || "?"}${otpBit}${platTotal}${unmatchedBit}`,
+            // The exact captured platform slip, kept verbatim so the cashier can
+            // view / reprint it from Recent Bills in the same text it came in.
+            online_receipt: String(text || "").trim() || null,
           };
 
           orderModel.createOrder(order, (err, result) => {
@@ -200,6 +203,10 @@ exports.ingest = (req, res) => {
               quantity: m.quantity,
               price: money2(m.price),
               total: money2(m.total),
+              // Keep the EXACT slip name on the line (e.g. "Parota (2 pcs)") so
+              // the recent bill shows what the customer ordered, not the menu
+              // line it rolled up under for reports. Reused notes column.
+              notes: m.name || null,
             }));
 
             orderModel.createOrderItems(lines, orderId, (err) => {

@@ -585,6 +585,22 @@ export function buildReportSlipText({
         if (Number(pending.orders) > 0) out.push(three("Pending", pending.orders, amt(pending.amount)));
     }
 
+    // ── Online orders (Swiggy / Zomato / Ownly), each channel on its own line
+    // with its order COUNT + sales. Ownly carries no price, so its sales read
+    // ₹0 — the count is the point (how many Ownly deliveries came through).
+    const channels = data.online_channels || [];
+    if (channels.length) {
+        out.push(repeat("-", W));
+        out.push(bold(three("ONLINE ORDERS", "No.", "Sales")));
+        let onOrders = 0, onSales = 0;
+        channels.forEach((cnl) => {
+            onOrders += Number(cnl.orders) || 0;
+            onSales += Number(cnl.sales) || 0;
+            out.push(three(cnl.source, cnl.orders, amt(cnl.sales)));
+        });
+        out.push(bold(three("Total online", onOrders, amt(onSales))));
+    }
+
     // ── Staff / Stylist ──
     const staff = data.staff || [];
     if (staff.length) {

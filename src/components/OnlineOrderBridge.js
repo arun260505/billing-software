@@ -33,7 +33,7 @@ const label = (p) => {
 
 const ALARM_COLOR = { swiggy: "#fc8019", zomato: "#e23744", ownly: "#ff297d" };
 const SAFETY_MS = 2 * 60 * 1000;   // auto-drop one platform after 2 min even if nothing opened
-const BEEP_EVERY_MS = 1300;
+const BEEP_EVERY_MS = 2000;        // one "brring-brring" burst every 2s (phone-ring cadence)
 
 export default function OnlineOrderBridge() {
     const [toast, setToast] = useState(null);       // { kind, text }
@@ -55,8 +55,10 @@ export default function OnlineOrderBridge() {
         window.setTimeout(() => setToast((t) => (t && t.text === text ? null : t)), 6000);
     }, []);
 
-    // One short beep through the Web Audio API (no asset to ship, no autoplay
-    // gesture needed — the till page has been interacted with by login).
+    // A classic telephone "brring-brring" through the Web Audio API (no asset to
+    // ship, no autoplay gesture needed — the till page has been interacted with by
+    // login). A carrier tone whose pitch jumps ~20x/sec between two notes (the bell
+    // trill / warble) played as TWO short rings with a tiny gap, like a landline.
     const beepOnce = useCallback(() => {
         try {
             let ctx = audioRef.current;
@@ -67,17 +69,41 @@ export default function OnlineOrderBridge() {
                 audioRef.current = ctx;
             }
             if (ctx.state === "suspended" && ctx.resume) ctx.resume();
-            const osc = ctx.createOscillator();
+            const t0 = ctx.currentTime;
+
+            // Carrier = the ring tone; a square LFO snaps its pitch between two
+            // notes (~420 Hz and ~620 Hz) to make the recognisable phone "trrr".
+            const carrier = ctx.createOscillator();
+            carrier.type = "triangle";
+            carrier.frequency.value = 520;        // centre of the warble
+            const lfo = ctx.createOscillator();
+            lfo.type = "square";
+            lfo.frequency.value = 20;             // 20 Hz warble = the bell trill
+            const lfoGain = ctx.createGain();
+            lfoGain.gain.value = 100;             // +/-100 Hz -> swings 420..620 Hz
+            lfo.connect(lfoGain);
+            lfoGain.connect(carrier.frequency);
+
             const gain = ctx.createGain();
-            osc.type = "square";
-            osc.frequency.value = 880;
-            gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + 0.02);
-            gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
-            osc.connect(gain);
+            gain.gain.value = 0.0001;
+            carrier.connect(gain);
             gain.connect(ctx.destination);
-            osc.start();
-            osc.stop(ctx.currentTime + 0.37);
+
+            // Two rings ("brring  brring"): each ~0.4s on with a 0.2s gap between.
+            const VOL = 0.26, RING = 0.4, GAP = 0.2;
+            const ringAt = (start) => {
+                gain.gain.setValueAtTime(0.0001, start);
+                gain.gain.exponentialRampToValueAtTime(VOL, start + 0.03);
+                gain.gain.setValueAtTime(VOL, start + RING - 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + RING);
+            };
+            ringAt(t0);
+            const t1 = t0 + RING + GAP;
+            ringAt(t1);
+
+            const end = t1 + RING + 0.02;
+            carrier.start(t0); lfo.start(t0);
+            carrier.stop(end); lfo.stop(end);
         } catch (e) { /* audio blocked — the banner still shows */ }
     }, []);
 

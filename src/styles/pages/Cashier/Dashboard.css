@@ -780,6 +780,27 @@
 .cashier-app .tbill-wa.tbill-wa-both:hover { background: #15803d; }
 .cashier-app .tbill-wa:disabled { opacity: .55; cursor: default; }
 
+/* Online captured slip (view/reprint on a Swiggy/Zomato/Ownly bill) */
+.cashier-app .tbill-slip {
+    margin: 8px 0;
+    padding: 10px 12px;
+    background: #0f172a;
+    color: #e2e8f0;
+    border-radius: 8px;
+    font: 12px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 220px;
+    overflow: auto;
+}
+.cashier-app .tbill-slip-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+.cashier-app .tbill-slip-actions .tbill-generate { flex: 1 1 auto; }
+
 /* Save (no print) beside Reprint — a balanced pair: neutral Save on the left,
    the blue Reprint filling the rest. */
 .cashier-app .tbill-deliver-wa .tbill-generate {

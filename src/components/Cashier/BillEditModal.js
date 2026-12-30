@@ -14,7 +14,9 @@ import ReprintKotModal from "../ReprintKotModal";
 // own charge rows (Admin → Charges), like everywhere else.
 function BillEditModal({ bill, items, menuItems, busy, chargedTotal, charges = [],
                          onSetQty, onRemoveGroup, onAddItem, onReprint, onSaveOnly, onReprintKot, onWhatsApp, onClose,
-                         stylistOptions = [], onSetStylist, readOnly = false }) {
+                         stylistOptions = [], onSetStylist, readOnly = false,
+                         // Online bills: the verbatim captured platform slip + a reprint handler.
+                         onlineReceipt = null, onReprintSlip }) {
 
     // Esc closes this modal (src/hooks/useEscapeClose.js).
     useEscapeClose(onClose);
@@ -25,16 +27,26 @@ function BillEditModal({ bill, items, menuItems, busy, chargedTotal, charges = [
     // Reprint-KOT item picker (for when a kitchen ticket didn't print fully).
     const [showReprintKot, setShowReprintKot] = useState(false);
     const [rkBusy, setRkBusy] = useState(false);
+    // Online bills: show / reprint the captured platform slip.
+    const [showSlip, setShowSlip] = useState(false);
+    const [slipBusy, setSlipBusy] = useState(false);
 
     // Merge the order_item rows into one display line per item + price (+ stylist,
     // so a salon service done by two stylists stays as two editable lines). For a
     // restaurant every stylist_id is null, so grouping is unchanged.
     const groups = [];
     const byKey = {};
+    // Only online bills (Swiggy/Zomato/Ownly) carry the slip name in line_name;
+    // on a normal bill oi.notes can be a genuine item note, so never let it stand
+    // in for the item name there.
+    const isOnlineBill = ["Swiggy", "Zomato", "Ownly"].includes(bill.source);
     items.forEach((it) => {
-        const key = `${it.item_name}|${it.price}|${it.stylist_id || ""}`;
+        // Online: show the EXACT slip name (e.g. "Parota (2 pcs)") instead of the
+        // menu line it mapped to for reports. Normal bills keep item_name.
+        const dispName = (isOnlineBill && it.line_name) ? it.line_name : it.item_name;
+        const key = `${dispName}|${it.price}|${it.stylist_id || ""}`;
         if (!byKey[key]) {
-            byKey[key] = { key, item_name: it.item_name, price: Number(it.price), qty: 0, rows: [], stylist_id: it.stylist_id || null };
+            byKey[key] = { key, item_name: dispName, price: Number(it.price), qty: 0, rows: [], stylist_id: it.stylist_id || null };
             groups.push(byKey[key]);
         }
         byKey[key].qty += Number(it.quantity);
@@ -207,7 +219,35 @@ function BillEditModal({ bill, items, menuItems, busy, chargedTotal, charges = [
                         <p className="tbill-empty" style={{ marginTop: 8 }}>
                             Online order — recorded from {bill.source || "the platform"}. View only; it can't be edited here.
                         </p>
-                        <button className="tbill-generate" onClick={onClose}>Close</button>
+
+                        {onlineReceipt && showSlip && (
+                            <pre className="tbill-slip">{onlineReceipt}</pre>
+                        )}
+
+                        <div className="tbill-slip-actions">
+                            {onlineReceipt && (
+                                <button
+                                    className="tbill-add-toggle"
+                                    onClick={() => setShowSlip((v) => !v)}
+                                >
+                                    {showSlip ? "Hide slip" : "View captured slip"}
+                                </button>
+                            )}
+                            {onlineReceipt && onReprintSlip && (
+                                <button
+                                    className="tbill-wa"
+                                    disabled={slipBusy}
+                                    onClick={async () => {
+                                        setSlipBusy(true);
+                                        try { await onReprintSlip(); }
+                                        finally { setSlipBusy(false); }
+                                    }}
+                                >
+                                    {slipBusy ? "Printing…" : "Reprint slip"}
+                                </button>
+                            )}
+                            <button className="tbill-generate" onClick={onClose}>Close</button>
+                        </div>
                     </>
                   ) : (
                     <>

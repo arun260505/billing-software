@@ -49,11 +49,13 @@ function platformLabel(platform) {
 //   4. Otherwise unmatched (still recorded, by printed name).
 //
 // Price rule: Swiggy/Zomato print their own price, so that is kept as the sale.
-// Ownly prints NO price (it.price is null) — there we fall back to the resolved
-// menu item's price, which is correct because Ownly is the shop's own ordering
-// site and bills at menu rates. An unmatched Ownly item has no price source, so
-// it records at 0 (and is flagged) until the owner links it in Online Items.
-function matchToMenu(parsedItems, menuRows, mapRows) {
+// Ownly prints NO price — and we deliberately do NOT guess one (a wrong name
+// match would book a wrong amount). So an Ownly line is always recorded at ₹0:
+// its QUANTITY still counts in reports (when it maps to a menu line), but no
+// money is ever assumed. Swiggy/Zomato keep their printed price. The optional
+// `platform` tells us which rule to apply ("ownly" => never price).
+function matchToMenu(parsedItems, menuRows, mapRows, platform) {
+  const isOwnly = String(platform || "").toLowerCase() === "ownly";
   const menuByName = new Map(
     (menuRows || []).map((r) => [normName(r.name), { id: Number(r.id), price: Number(r.price) || 0 }])
   );
@@ -85,9 +87,13 @@ function matchToMenu(parsedItems, menuRows, mapRows) {
       const b = baseName(it.name);
       if (baseCount.get(b) === 1) hit = menuByBase.get(b) || null;
     }
+    // Ownly: never assume a price (stays ₹0, quantity only). Others: keep the
+    // printed price; if a platform somehow printed none, fall back to the menu.
     let price = Number(it.price) || 0;
-    if (!price && hit && hit.price) price = hit.price;   // Ownly: take the menu price
-    const total = it.lineTotal != null ? Number(it.lineTotal) : Number((quantity * price).toFixed(2));
+    if (!isOwnly && !price && hit && hit.price) price = hit.price;
+    const total = isOwnly
+      ? 0
+      : (it.lineTotal != null ? Number(it.lineTotal) : Number((quantity * price).toFixed(2)));
     if (hit) matched.push({ menu_item_id: hit.id, quantity, price, total, name: it.name });
     else unmatched.push({ name: it.name, quantity, price, total });
   }

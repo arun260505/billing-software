@@ -150,6 +150,10 @@ async function runSyncSchema() {
         await ensureColumn("orders", "service_charge", "DECIMAL(10,2) NOT NULL DEFAULT 0.00");
         // 014: the stylist on a salon bill (a users row, role 'stylist').
         await ensureColumn("orders", "stylist_id", "INT NULL DEFAULT NULL");
+        // Online capture: the verbatim Swiggy/Zomato/Ownly slip, so Recent Bills
+        // can view/reprint it in the same text. Till-local (up-sync drops it on a
+        // cloud that lacks the column — syncEngine allowedColumns).
+        await ensureColumn("orders", "online_receipt", "TEXT NULL DEFAULT NULL");
 
         // 015/021: order_number carries NO unique index. It is a short, human
         // label (ORD-DDMM + daily sequence, no year), so the same string recurs

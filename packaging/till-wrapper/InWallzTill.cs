@@ -178,6 +178,10 @@ namespace InWallzTill
                 _mainWeb.CoreWebView2.WebMessageReceived += OnMainMessage;
 
                 _mainWeb.CoreWebView2.Navigate(_url);
+
+                // Watch the Windows notification feed for Ownly new-order toasts and ring
+                // the till alarm. Native thread, so it works even on the Counter view.
+                StartNotificationWatcher();
             }
             catch (Exception ex)
             {
@@ -343,13 +347,14 @@ namespace InWallzTill
                     // (books the order) and the new-order alert hook (rings the till).
                     await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(CaptureScript(p));
                     await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(AlertScript(p));
-                    // Ownly signals new orders via a Windows OS push notification that
-                    // neither page JS nor the WebView2 SDK can intercept, AND it renders
-                    // its dashboard inside an OPEN shadow root. So for Ownly we watch the
-                    // ORDER LIST itself (deep-scanning through the shadow root) and ring
-                    // the existing alarm when a new order appears. See OrderWatchScript.
-                    if (p == "ownly")
-                        await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(OrderWatchScript(p));
+                    // NOTE: Ownly signals new orders via a Windows OS push notification
+                    // that neither page JS nor the WebView2 SDK can intercept. Rather than
+                    // scrape its (open-shadow-root) order list from inside the pane — which
+                    // only runs while the pane is foreground and un-throttled — we now watch
+                    // the Windows notification feed itself from a native background thread
+                    // (StartNotificationWatcher / NotifWatchLoop). That fires even while the
+                    // cashier is on the Counter view. The old in-pane OrderWatchScript is
+                    // superseded and no longer injected.
                     web.CoreWebView2.WebMessageReceived += OnPaneMessage;
                     // Always grant the partner dashboards notification permission:
                     // Ownly (and the others) push new-order alerts through browser
@@ -553,10 +558,13 @@ namespace InWallzTill
                 "function scan(){var parts=[];try{deep(document.body,parts,{n:6000});}catch(e){}return parts.join(' ');}" +
                 // An order signature = clock time + rupee amount (e.g. '8:17 AM 201.6').
                 "function sigs(txt){var re=/(\\d{1,2}:\\d{2}\\s*[AP]M)\\s*[^A-Za-z0-9]{0,6}(?:Rs\\.?|\\u20B9)\\s*([\\d,]+(?:\\.\\d+)?)/ig;var s={};var m;while((m=re.exec(txt))){s[(m[1]+' '+m[2]).replace(/\\s+/g,' ')]=1;}return s;}" +
-                "var seen={};var armed=false;var dumped=false;" +
+                "var seen={};var armed=false;var lastLen=-1;var dumps=0;" +
                 // Arm after 12s so the orders already on screen at open don't ring.
                 "setTimeout(function(){armed=true;},12000);" +
-                "function tick(){try{var txt=scan();if(!dumped){dumped=true;logN('ownly-scan',txt.slice(0,600));}var s=sigs(txt);for(var k in s){if(!seen[k]){seen[k]=1;if(armed){logN('ownly-order',k);post('online-alert',{via:'orderlist'});}}}}catch(e){}}" +
+                // Diagnostic: log a snapshot each time the scanned text GROWS (the SPA fills
+                // in over several seconds), capped at 8, with char length + signature count,
+                // so we can see whether the deep-scan ever reaches the order rows.
+                "function tick(){try{var txt=scan();var s=sigs(txt);var ns=0;for(var q in s){ns++;}if(dumps<8&&txt.length!==lastLen){lastLen=txt.length;dumps++;logN('ownly-scan','len='+txt.length+' sigs='+ns+' :: '+txt.slice(0,440));}for(var k in s){if(!seen[k]){seen[k]=1;if(armed){logN('ownly-order',k);post('online-alert',{via:'orderlist'});}}}}catch(e){}}" +
                 "setTimeout(tick,3000);setInterval(tick,4000);" +
                 "})();";
         }
@@ -590,6 +598,232 @@ namespace InWallzTill
                     _mainWeb.CoreWebView2.PostWebMessageAsJson(json);
             }
             catch { /* if the till page isn't ready, the capture is simply dropped */ }
+        }
+
+        // ── Windows notification watcher (Ownly new-order alarm) ────────────────
+        // Ownly raises a new order as a persistent/service-worker PUSH shown by Windows
+        // as a desktop toast. Page JS and the WebView2 SDK can't see it, but once it is
+        // a Windows toast it sits in the notification feed, which any app may read (with
+        // the user's "notification access" consent). We poll that feed on a native
+        // background thread — so it works regardless of which pane is on screen — and
+        // ring the existing till alarm when a NEW toast mentions Ownly. WinRT types are
+        // resolved by name at runtime (no Windows SDK / winmd needed to compile).
+        private volatile bool _notifWatchStarted = false;
+        private readonly System.Collections.Generic.HashSet<uint> _seenNotif =
+            new System.Collections.Generic.HashSet<uint>();
+
+        private void StartNotificationWatcher()
+        {
+            if (_notifWatchStarted) return;
+            _notifWatchStarted = true;
+            try
+            {
+                var th = new System.Threading.Thread(NotifWatchLoop);
+                th.IsBackground = true;          // dies with the app
+                th.Name = "InWallzNotifWatch";
+                th.Start();
+            }
+            catch { /* if we can't spawn the watcher, the till is otherwise unaffected */ }
+        }
+
+        private static Type WinRT(string name, string asm)
+        {
+            try { return Type.GetType(name + ", " + asm + ", ContentType=WindowsRuntime"); }
+            catch { return null; }
+        }
+
+        // Block until a WinRT IAsyncOperation finishes (Status != Started/0).
+        private static void AwaitOp(object op, Type tInfo)
+        {
+            try
+            {
+                var p = tInfo.GetProperty("Status");
+                int n = 0;
+                while (Convert.ToInt32(p.GetValue(op)) == 0 && n++ < 800)
+                    System.Threading.Thread.Sleep(10);
+            }
+            catch { }
+        }
+
+        private static string NotifApp(object un, Type tUN, Type tAppInfo, Type tDisp)
+        {
+            try
+            {
+                object ai = tUN.GetProperty("AppInfo").GetValue(un);
+                if (ai == null) return "";
+                object di = tAppInfo.GetProperty("DisplayInfo").GetValue(ai);
+                if (di == null) return "";
+                return Convert.ToString(tDisp.GetProperty("DisplayName").GetValue(di));
+            }
+            catch { return ""; }
+        }
+
+        private static string NotifText(object un, Type tUN, Type tNotif, Type tVisual, Type tBinding)
+        {
+            try
+            {
+                object notif = tUN.GetProperty("Notification").GetValue(un);
+                object vis = tNotif.GetProperty("Visual").GetValue(notif);
+                object bind = tVisual.GetMethod("GetBinding").Invoke(vis, new object[] { "ToastGeneric" });
+                if (bind == null) return "";
+                object els = tBinding.GetMethod("GetTextElements").Invoke(bind, null);
+                var sb = new System.Text.StringBuilder();
+                int j = 0;
+                Type tEl = WinRT("Windows.UI.Notifications.NotificationBindingElement", "Windows.UI.Notifications");
+                foreach (object el in (System.Collections.IEnumerable)els)
+                {
+                    object tv = null;
+                    var pd = el.GetType().GetProperty("Text");
+                    if (pd != null) tv = pd.GetValue(el);
+                    if (tv == null && tEl != null)
+                    {
+                        var pe = tEl.GetProperty("Text");
+                        if (pe != null) tv = pe.GetValue(el);
+                    }
+                    if (j++ > 0) sb.Append(" | ");
+                    sb.Append(Convert.ToString(tv));
+                }
+                return sb.ToString();
+            }
+            catch { return ""; }
+        }
+
+        // Minimal JSON string escaper (C# 5, no interpolation).
+        private static string Jstr(string s)
+        {
+            if (s == null) return "\"\"";
+            var sb = new System.Text.StringBuilder("\"");
+            foreach (char c in s)
+            {
+                if (c == '"' || c == '\\') sb.Append('\\').Append(c);
+                else if (c == '\n') sb.Append("\\n");
+                else if (c == '\r') sb.Append("\\r");
+                else if (c == '\t') sb.Append("\\t");
+                else if (c < ' ') sb.Append(' ');
+                else sb.Append(c);
+            }
+            sb.Append('"');
+            return sb.ToString();
+        }
+
+        private void NotifWatchLoop()
+        {
+            try
+            {
+                Type tL = WinRT("Windows.UI.Notifications.Management.UserNotificationListener", "Windows.UI.Notifications.Management");
+                Type tK = WinRT("Windows.UI.Notifications.NotificationKinds", "Windows.UI.Notifications");
+                Type tUN = WinRT("Windows.UI.Notifications.UserNotification", "Windows.UI.Notifications");
+                Type tAppInfo = WinRT("Windows.ApplicationModel.AppInfo", "Windows.ApplicationModel");
+                Type tDisp = WinRT("Windows.ApplicationModel.AppDisplayInfo", "Windows.ApplicationModel");
+                Type tNotif = WinRT("Windows.UI.Notifications.Notification", "Windows.UI.Notifications");
+                Type tVisual = WinRT("Windows.UI.Notifications.NotificationVisual", "Windows.UI.Notifications");
+                Type tBinding = WinRT("Windows.UI.Notifications.NotificationBinding", "Windows.UI.Notifications");
+                Type tInfo = WinRT("Windows.Foundation.IAsyncInfo", "Windows.Foundation");
+                Type tOpBase = WinRT("Windows.Foundation.IAsyncOperation`1", "Windows.Foundation");
+                if (tL == null || tK == null || tUN == null || tInfo == null || tOpBase == null)
+                {
+                    WriteNotifLog("{\"type\":\"online-notif-log\",\"via\":\"watcher\",\"text\":\"WinRT notification types unavailable\"}");
+                    return;
+                }
+
+                object listener = tL.GetProperty("Current").GetValue(null);
+
+                // Ask for notification access (first run shows a consent dialog on a
+                // machine that hasn't granted it yet). If it stays denied, the user can
+                // enable it later in Settings > Privacy > Notifications; we log the state.
+                string access = "";
+                try { access = Convert.ToString(tL.GetMethod("GetAccessStatus").Invoke(listener, null)); }
+                catch { }
+                if (access != "Allowed")
+                {
+                    try
+                    {
+                        object rop = tL.GetMethod("RequestAccessAsync").Invoke(listener, null);
+                        AwaitOp(rop, tInfo);
+                        access = Convert.ToString(tL.GetMethod("GetAccessStatus").Invoke(listener, null));
+                    }
+                    catch (Exception e)
+                    {
+                        WriteNotifLog("{\"type\":\"online-notif-log\",\"via\":\"watcher\",\"text\":\"RequestAccess failed: " + e.Message.Replace("\"", "'") + "\"}");
+                    }
+                }
+                WriteNotifLog("{\"type\":\"online-notif-log\",\"via\":\"watcher\",\"text\":\"notification access = " + access + "\"}");
+                if (access != "Allowed") return; // can't read the feed without consent
+
+                object toastKind = Enum.ToObject(tK, 1); // NotificationKinds.Toast
+                Type tListT = typeof(System.Collections.Generic.IReadOnlyList<>).MakeGenericType(tUN);
+                Type tOp = tOpBase.MakeGenericType(tListT);
+                var mGetResults = tOp.GetMethod("GetResults");
+                var mGetNotifs = tL.GetMethod("GetNotificationsAsync", new Type[] { tK });
+                if (mGetNotifs == null) mGetNotifs = tL.GetMethod("GetNotificationsAsync");
+
+                bool armed = false; // first pass just records existing toasts (no ring)
+                while (true)
+                {
+                    try
+                    {
+                        object op = mGetNotifs.Invoke(listener, new object[] { toastKind });
+                        AwaitOp(op, tInfo);
+                        object list = mGetResults.Invoke(op, null);
+                        foreach (object un in (System.Collections.IEnumerable)list)
+                        {
+                            uint id;
+                            try { id = (uint)tUN.GetProperty("Id").GetValue(un); }
+                            catch { continue; }
+
+                            bool isNew;
+                            lock (_seenNotif)
+                            {
+                                isNew = !_seenNotif.Contains(id);
+                                if (isNew) _seenNotif.Add(id);
+                            }
+                            if (!isNew || !armed) continue;
+
+                            string app = NotifApp(un, tUN, tAppInfo, tDisp);
+                            string text = NotifText(un, tUN, tNotif, tVisual, tBinding);
+                            string hay = ((app == null ? "" : app) + " " + (text == null ? "" : text)).ToLowerInvariant();
+                            bool isOwnly = hay.IndexOf("ownly") >= 0;
+
+                            WriteNotifLog("{\"type\":\"online-notif-log\",\"via\":\"os-toast\",\"match\":" +
+                                (isOwnly ? "true" : "false") + (isOwnly ? ",\"platform\":\"ownly\"" : "") +
+                                ",\"app\":" + Jstr(app) + ",\"text\":" + Jstr(text) + "}");
+
+                            if (isOwnly) RingFromWatcher("ownly");
+                        }
+                    }
+                    catch { /* a single bad scan never kills the loop */ }
+
+                    lock (_seenNotif) { if (_seenNotif.Count > 4000) _seenNotif.Clear(); }
+                    armed = true;
+                    System.Threading.Thread.Sleep(2000);
+                }
+            }
+            catch (Exception ex)
+            {
+                try { WriteNotifLog("{\"type\":\"online-notif-log\",\"via\":\"watcher\",\"text\":\"watcher fatal: " + ex.Message.Replace("\"", "'") + "\"}"); }
+                catch { }
+            }
+        }
+
+        // Post 'online-alert' to the till page (on the UI thread) to ring the existing
+        // alarm + blink the platform chip, exactly as a captured/DOM-detected order does.
+        private void RingFromWatcher(string platform)
+        {
+            try
+            {
+                if (_mainWeb == null || _mainWeb.IsDisposed) return;
+                _mainWeb.BeginInvoke((Action)(() =>
+                {
+                    try
+                    {
+                        if (_mainWeb.CoreWebView2 != null)
+                            _mainWeb.CoreWebView2.PostWebMessageAsJson(
+                                "{\"type\":\"online-alert\",\"platform\":\"" + platform + "\",\"via\":\"os-toast\"}");
+                    }
+                    catch { }
+                }));
+            }
+            catch { }
         }
 
         // Append a partner notification/title signal to a small on-disk log, so we can
