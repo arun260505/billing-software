@@ -1600,7 +1600,21 @@ const reconcilePaymentAfterEdit = (orderId, restaurantId, callback) => {
 
     const dbp = db.promise();
 
+    // Re-derive the bill's own total from the items that are on it NOW, before we
+    // look at the payment. This is the root-cause guard for the "Sales vs
+    // Collected" gap: an edit (especially the replace-all-items path, or one
+    // interrupted midway) could leave orders.grand_total out of step with the
+    // order_items, and the payment was then reconciled against that stale total —
+    // so a bill's total, its items and the money taken could all disagree (seen
+    // on TT bill #86: items ₹1320, total ₹1000, cash ₹1320). Recomputing here
+    // makes the stored total always equal the items before anything reads it.
+    const recompute = () => new Promise((resolve, reject) =>
+        recomputeOrderTotals(orderId, restaurantId, (e, t) => (e ? reject(e) : resolve(t)))
+    );
+
     (async () => {
+        await recompute();
+
         const [[order]] = await dbp.query(
             `SELECT id, grand_total, payment_status, table_id
              FROM orders WHERE id=? AND restaurant_id=? AND deleted_at IS NULL`,
@@ -1631,15 +1645,46 @@ const reconcilePaymentAfterEdit = (orderId, restaurantId, callback) => {
         const paidBefore = money(pays.reduce((s, p) => s + Number(p.amount), 0));
         const difference = money(grand - paidBefore);
 
-        // A bill that was already fully settled on a SINGLE payment: move that
-        // payment to the corrected total so the recorded money matches the bill
-        // (exactly what "correct & reprint" does). A split/partial bill keeps its
-        // individual payment rows; only its status is recomputed below.
-        if (order.payment_status === "Paid" && pays.length === 1 && money(Number(pays[0].amount)) !== grand) {
-            await dbp.query(
-                "UPDATE payments SET amount=? WHERE id=? AND restaurant_id=?",
-                [grand, pays[0].id, restaurantId]
-            );
+        // THE RULE: a restaurant never keeps an over- or under-collection. Once a
+        // bill is settled, the recorded money is brought to the corrected total —
+        // the customer is refunded the extra (edited down) or charged the
+        // shortfall (edited up), so Collected always equals the bill. This now
+        // covers ANY number of tender rows (the old code moved only a SINGLE
+        // payment, so a split bill — or one edited twice — still drifted and split
+        // the dashboard's Sales from its Collected).
+        //
+        //   • Settled (was fully Paid): force SUM(payments) == grand, both ways.
+        //   • Not settled (Partial/Pending): never fabricate an uncollected
+        //     shortfall — a genuine part-payment stays owing. Only refund a real
+        //     OVER-payment back down to the new total (never keep more than the bill).
+        const wasSettled = order.payment_status === "Paid";
+        const overpaid = paidBefore > grand;
+        if ((wasSettled || overpaid) && difference !== 0) {
+            // Apply the whole delta to the most recent tender, cascading to older
+            // rows only if a refund is larger than the last row; a row is never
+            // driven negative.
+            let remaining = difference; // +ve = collect shortfall, -ve = refund
+            for (let i = pays.length - 1; i >= 0 && remaining !== 0; i--) {
+                const cur = money(Number(pays[i].amount));
+                let next = money(cur + remaining);
+                if (next < 0) next = 0;
+                const applied = money(next - cur);
+                if (applied !== 0) {
+                    await dbp.query(
+                        "UPDATE payments SET amount=?, updated_at=NOW() WHERE id=? AND restaurant_id=?",
+                        [next, pays[i].id, restaurantId]
+                    );
+                }
+                remaining = money(remaining - applied);
+            }
+            // A shortfall that outran every row (shouldn't happen) goes on the
+            // newest tender so the money still totals the bill.
+            if (remaining > 0) {
+                await dbp.query(
+                    "UPDATE payments SET amount=amount+?, updated_at=NOW() WHERE id=? AND restaurant_id=?",
+                    [remaining, pays[pays.length - 1].id, restaurantId]
+                );
+            }
         }
 
         const [[sumRow]] = await dbp.query(
