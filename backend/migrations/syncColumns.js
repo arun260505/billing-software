@@ -191,6 +191,25 @@ async function runSyncSchema() {
         } catch (e) {
             console.error("payments payment_number index reshape skipped:", e.message);
         }
+        // Anandhi (and any shop) can take Bharath Pay / GPay. The payment_method
+        // enum shipped with only Cash/Card/UPI/Wallet/Bank Transfer/Split, so those
+        // two button values were REJECTED in strict SQL mode — the payment couldn't
+        // store "Bharath Pay"/"GPay" and the bill fell back to UPI/Cash. Extend the
+        // enum idempotently so the chosen method is stored verbatim (the bill prints
+        // it exactly, and the dashboard's Bharath/GPay buckets fill).
+        try {
+            const [pmCol] = await db.query("SHOW COLUMNS FROM payments LIKE 'payment_method'");
+            const pmType = (pmCol[0] && pmCol[0].Type) || "";
+            if (pmType && (!/Bharath Pay/i.test(pmType) || !/GPay/i.test(pmType))) {
+                await db.query(
+                    "ALTER TABLE payments MODIFY payment_method " +
+                    "ENUM('Cash','Card','UPI','Wallet','Bank Transfer','Split','Bharath Pay','GPay') NOT NULL"
+                );
+                console.log("payments.payment_method enum extended (+Bharath Pay, +GPay)");
+            }
+        } catch (e) {
+            console.error("payments payment_method enum extend skipped:", e.message);
+        }
     }
     if (await tableExists("order_items")) {
         await ensureColumn("order_items", "served", "TINYINT(1) NOT NULL DEFAULT 0");
