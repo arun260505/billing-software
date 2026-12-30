@@ -856,7 +856,7 @@ function Dashboard() {
     // shell, so the chip falls back to manual online billing for that platform.
     const handlePartnerChip = async (key) => {
         if (inShell()) {
-            if (activeOnlinePlatform === key) { hideOnlineShell(); return; }  // toggle off
+            if (activeOnlinePlatform === key) { return; }  // already open — stay on it (leave via Counter/a table)
             const platforms = onlineChannels
                 .map((c) => String(c.key).toLowerCase())
                 .filter((k) => k === "swiggy" || k === "zomato" || k === "ownly");
@@ -1889,7 +1889,7 @@ function Dashboard() {
             </header>
 
             {activeView === "menu" ? <MenuAvailability /> :
-             activeView === "bills" ? <BillsHistory onOpenBill={openBillForEdit} onWhatsApp={isSalon() ? sendSavedBillOnWhatsApp : undefined} /> :
+             activeView === "bills" ? <BillsHistory onOpenBill={openBillForEdit} onWhatsApp={isSalon() ? sendSavedBillOnWhatsApp : undefined} isAnandhi={isAnandhi} /> :
              activeView === "printer" ? <PrinterSetup /> : (
             <>
             {/* ══ TABLE BAR ══ */}

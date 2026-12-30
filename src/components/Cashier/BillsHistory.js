@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getTodaysBills } from "../../services/orderService";
+import { orderChannelMeta } from "../../utils/orderChannels";
 
 // Today's settled bills. The cashier opens one to correct an item that was rung
 // up twice or missed, then reprints it.
@@ -8,7 +9,7 @@ import { getTodaysBills } from "../../services/orderService";
 // how a salon's front desk finds a bill.
 //
 // `onWhatsApp` (optional) adds a WhatsApp button to bills with a customer mobile.
-function BillsHistory({ onOpenBill, onWhatsApp, salon = false }) {
+function BillsHistory({ onOpenBill, onWhatsApp, salon = false, isAnandhi = false }) {
 
     const [bills, setBills] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -37,11 +38,17 @@ function BillsHistory({ onOpenBill, onWhatsApp, salon = false }) {
     // sees exactly which channel the bill came from.
     const ONLINE = ["Swiggy", "Zomato", "Ownly"];
     const isOnline = (b) => ONLINE.includes(b.source);
-    const whereOf = (b) => isOnline(b)
-        ? b.source
-        : salon
-            ? (b.customer_name || "Walk-in")
-            : (b.table_name ? `Table ${b.table_name}` : (b.no_kitchen ? "Bill Only" : "Counter"));
+    // Online bills keep their platform name (Swiggy/Zomato/Ownly) so the cashier
+    // sees the channel; a salon shows the customer; a table shows its number. Every
+    // other bill is labelled by its real channel (Counter/Pickup, Phone/Delivery,
+    // Take Away, Bill Only) via orderChannelMeta — so Anandhi's Pickup/Delivery
+    // names show here, not a blanket "Counter".
+    const whereOf = (b) => {
+        if (isOnline(b)) return b.source;
+        if (salon) return b.customer_name || "Walk-in";
+        if (b.table_name) return `Table ${b.table_name}`;
+        return orderChannelMeta(b, { isAnandhi }).label;
+    };
 
     const term = search.trim().toLowerCase();
     const filtered = bills.filter((b) =>
