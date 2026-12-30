@@ -782,13 +782,22 @@ namespace InWallzTill
                             string app = NotifApp(un, tUN, tAppInfo, tDisp);
                             string text = NotifText(un, tUN, tNotif, tVisual, tBinding);
                             string hay = ((app == null ? "" : app) + " " + (text == null ? "" : text)).ToLowerInvariant();
-                            bool isOwnly = hay.IndexOf("ownly") >= 0;
+                            // Detect which food platform raised this desktop toast. Ownly
+                            // has no page to scrape (OS push only); Swiggy/Zomato also push
+                            // native toasts, so logging/ringing all three here gives one
+                            // unified new-order alarm + a single on-disk log for every
+                            // channel.
+                            string platform = null;
+                            if (hay.IndexOf("ownly") >= 0) platform = "ownly";
+                            else if (hay.IndexOf("zomato") >= 0) platform = "zomato";
+                            else if (hay.IndexOf("swiggy") >= 0) platform = "swiggy";
+                            bool matched = platform != null;
 
                             WriteNotifLog("{\"type\":\"online-notif-log\",\"via\":\"os-toast\",\"match\":" +
-                                (isOwnly ? "true" : "false") + (isOwnly ? ",\"platform\":\"ownly\"" : "") +
+                                (matched ? "true" : "false") + (matched ? ",\"platform\":\"" + platform + "\"" : "") +
                                 ",\"app\":" + Jstr(app) + ",\"text\":" + Jstr(text) + "}");
 
-                            if (isOwnly) RingFromWatcher("ownly");
+                            if (matched) RingFromWatcher(platform);
                         }
                     }
                     catch { /* a single bad scan never kills the loop */ }
