@@ -349,6 +349,18 @@ namespace InWallzTill
                     // notifications, so this clears their "Notifications are blocked"
                     // banner and lets the real order toasts through.
                     web.CoreWebView2.PermissionRequested += OnPanePermission;
+                    // Swiggy/Zomato/Ownly all open the receipt in a SEPARATE print
+                    // window (window.open). Host that window ourselves with the same
+                    // capture hook so its window.print() grabs the receipt text and
+                    // books the order. Capture the platform for the hosted window.
+                    string plat = p;
+                    web.CoreWebView2.NewWindowRequested += delegate (object s2, CoreWebView2NewWindowRequestedEventArgs e2) { HostPrintWindow(e2, plat); };
+                    // Ownly loads its dashboard (and prints its receipt) inside an
+                    // IFRAME. A message posted from an iframe does NOT raise the main
+                    // CoreWebView2.WebMessageReceived — it raises the FRAME's event. So
+                    // wire every child frame's WebMessageReceived to the same handler,
+                    // otherwise the capture/alert posts from inside Ownly are lost.
+                    web.CoreWebView2.FrameCreated += OnPaneFrameCreated;
                     web.CoreWebView2.Navigate(url);
                 }
                 catch
@@ -370,6 +382,46 @@ namespace InWallzTill
                     e.State = CoreWebView2PermissionState.Allow;
             }
             catch { }
+        }
+
+        // Every child frame (iframe) of a partner pane gets its WebMessageReceived
+        // wired to the same handler — so a capture/alert posted from inside Ownly's
+        // iframe reaches the till just like one from the top document.
+        private void OnPaneFrameCreated(object sender, CoreWebView2FrameCreatedEventArgs e)
+        {
+            try { e.Frame.WebMessageReceived += OnPaneMessage; }
+            catch { }
+        }
+
+        // A partner dashboard opened its receipt in a SEPARATE print window
+        // (window.open). Host it in our own small window with the capture hook
+        // injected, so when that window calls window.print() the hook grabs the
+        // receipt TEXT and posts it to the till for booking. The window also shows
+        // the normal print dialog, so the physical ticket still prints as before.
+        private async void HostPrintWindow(CoreWebView2NewWindowRequestedEventArgs e, string platform)
+        {
+            CoreWebView2Deferral deferral = e.GetDeferral();
+            try
+            {
+                Form f = new Form();
+                f.Text = "InWallz \u2014 " + platform + " order";
+                f.Width = 480;
+                f.Height = 680;
+                f.StartPosition = FormStartPosition.CenterParent;
+                f.ShowIcon = false;
+                WebView2 pop = new WebView2();
+                pop.Dock = DockStyle.Fill;
+                f.Controls.Add(pop);
+                f.Show(this);
+                await pop.EnsureCoreWebView2Async(_env);
+                // Inject BEFORE the window navigates so window.print is wrapped.
+                await pop.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(CaptureScript(platform));
+                pop.CoreWebView2.WebMessageReceived += OnPaneMessage;
+                pop.CoreWebView2.PermissionRequested += OnPanePermission;
+                e.NewWindow = pop.CoreWebView2;
+            }
+            catch { /* if hosting fails, the window simply won't be captured */ }
+            finally { deferral.Complete(); }
         }
 
         // The hook injected into each partner page. When the page prints (staff tap
@@ -405,6 +457,11 @@ namespace InWallzTill
                 "try{var mm=window.matchMedia&&window.matchMedia('print');if(mm){var h=function(e){if(!e||e.matches){grab();}};" +
                 "if(mm.addEventListener){mm.addEventListener('change',h);}else if(mm.addListener){mm.addListener(h);}}}catch(e){}" +
                 "window.addEventListener('keydown',function(e){try{if((e.ctrlKey||e.metaKey)&&(e.key==='p'||e.key==='P')){grab();}}catch(_){}},true);" +
+                // When THIS document is the separate print window the dashboard opened
+                // (window.opener is set), its whole body IS the receipt — auto-capture
+                // it on load, even if the dashboard prints before our print hook runs.
+                "var _popup=false;try{_popup=(window.opener&&window.opener!==window)?true:false;}catch(e){_popup=false;}" +
+                "if(_popup){var _ag=function(){grab(true);};document.addEventListener('DOMContentLoaded',_ag);window.addEventListener('load',_ag);setTimeout(_ag,500);setTimeout(_ag,1100);if(document.readyState!=='loading'){setTimeout(_ag,120);}}" +
                 // Manual, always-works capture button pinned to the partner page. The
                 // staff open the order and tap it — no dependence on print events.
                 "function mkBtn(){try{if(document.getElementById('__inwallzCap')||!document.body)return;" +
@@ -449,24 +506,38 @@ namespace InWallzTill
                 // A real order always arrives long after the dashboard is up, so this
                 // never swallows a genuine one.
                 "var armed=false;setTimeout(function(){armed=true;},10000);" +
-                "function ring(via){try{if(!armed)return;var n=Date.now();if(n-last<2500)return;last=n;" +
-                "if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage({type:'online-alert',platform:P,via:via});}}catch(e){}}" +
-                "try{var ON=window.Notification;if(ON){var NN=function(a,b){try{ring('notify');}catch(e){}return new ON(a,b);};NN.permission=ON.permission;NN.requestPermission=function(){return ON.requestPermission.apply(ON,arguments);};window.Notification=NN;}}catch(e){}" +
-                "try{var seen=document.title;var fire=function(){var t=document.title||'';if(t!==seen){seen=t;if(/\\(\\d+\\)|new order/i.test(t))ring('title');}};var mo=new MutationObserver(fire);var w=function(){var el=document.querySelector('title');if(el){mo.observe(el,{childList:true});}else{setTimeout(w,1500);}};w();}catch(e){}" +
+                "function post(t,o){try{if(window.chrome&&window.chrome.webview){o.type=t;o.platform=P;window.chrome.webview.postMessage(o);}}catch(e){}}" +
+                "function ring(via){if(!armed)return;var n=Date.now();if(n-last<2500)return;last=n;post('online-alert',{via:via});}" +
+                // Log EVERY notification + title change with its exact text to a quiet
+                // file on disk (the shell writes it; nothing shows on screen) — so we
+                // can learn what a NEW-ORDER signal says vs 'ready?'/rider, then make
+                // ring() fire on new-order text only.
+                "function logN(via,text){post('online-notif-log',{via:via,text:String(text==null?'':text).slice(0,300),at:Date.now()});}" +
+                "try{var ON=window.Notification;if(ON){var NN=function(a,b){try{var bd=(b&&b.body)?(' \\u2014 '+b.body):'';logN('notify',(a==null?'':a)+bd);ring('notify');}catch(e){}return new ON(a,b);};NN.permission=ON.permission;NN.requestPermission=function(){return ON.requestPermission.apply(ON,arguments);};window.Notification=NN;}}catch(e){}" +
+                "try{var seen=document.title;var fire=function(){var t=document.title||'';if(t!==seen){seen=t;logN('title',t);if(/\\(\\d+\\)|new order/i.test(t))ring('title');}};var mo=new MutationObserver(fire);var w=function(){var el=document.querySelector('title');if(el){mo.observe(el,{childList:true});}else{setTimeout(w,1500);}};w();}catch(e){}" +
                 "})();";
         }
 
-        // Messages from a partner pane, forwarded verbatim to the till page:
-        //  - 'online-capture' : a printed order, which the till page ingests.
-        //  - 'online-alert'   : a new-order signal from the watcher, which the till
-        //                       page turns into the looping alarm + banner. These
-        //                       fire even while the pane is hidden in the background.
+        // Messages from a partner pane:
+        //  - 'online-capture'   : a printed order, forwarded to the till page to book.
+        //  - 'online-alert'     : a new-order signal, forwarded to ring the alarm.
+        //  - 'online-notif-log' : every partner notification/title change — written to
+        //                         a quiet log FILE (not shown on screen) so we can
+        //                         learn new-order wording and later ring on it only.
         private void OnPaneMessage(object sender, CoreWebView2WebMessageReceivedEventArgs args)
         {
             string json;
             try { json = args.WebMessageAsJson; }
             catch { return; }
             if (string.IsNullOrEmpty(json)) return;
+
+            // Notification-wording log: write to disk, never to the screen.
+            if (json.IndexOf("online-notif-log", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                WriteNotifLog(json);
+                return;
+            }
+
             if (json.IndexOf("online-capture", StringComparison.OrdinalIgnoreCase) < 0
                 && json.IndexOf("online-alert", StringComparison.OrdinalIgnoreCase) < 0) return;
 
@@ -476,6 +547,29 @@ namespace InWallzTill
                     _mainWeb.CoreWebView2.PostWebMessageAsJson(json);
             }
             catch { /* if the till page isn't ready, the capture is simply dropped */ }
+        }
+
+        // Append a partner notification/title signal to a small on-disk log, so we can
+        // read what each one says (new order vs 'ready?' vs rider) without anything
+        // showing on the till screen. Self-trims so it never grows without bound.
+        private static readonly object _notifLogLock = new object();
+        private void WriteNotifLog(string json)
+        {
+            try
+            {
+                string dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "InWallzTill");
+                Directory.CreateDirectory(dir);
+                string path = Path.Combine(dir, "online-notifications.log");
+                lock (_notifLogLock)
+                {
+                    try { if (File.Exists(path) && new FileInfo(path).Length > 524288) File.WriteAllText(path, ""); }
+                    catch { }
+                    File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + json + Environment.NewLine);
+                }
+            }
+            catch { /* logging must never disrupt the till */ }
         }
     }
 }
